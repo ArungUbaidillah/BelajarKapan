@@ -1,14 +1,16 @@
 /* ==========================================================================
-   GEMINI MULTIMODAL AI AGENT CLIENT
-   Supports inlineData (<=15MB), Gemini File API (>15MB), Structured JSON,
-   Direct / Socratic / Feynman Tutor Modes, and Resilient Error Handling
+   BELAJAR KAPAN: GEMINI MULTIMODAL AI AGENT CLIENT
+   Auto-detects Google AI Studio (AIza...) & Vertex AI Express Mode (AQ....)
+   Supports inlineData (<=15MB), Gemini File API (>15MB for AIza),
+   Structured JSON, Direct/Socratic/Feynman Modes & Resilient Error Handling
    ========================================================================== */
 
 import { getSettings, getActiveModelName, putItem } from './db.js';
 import { blobToBase64 } from './file-parser.js';
 import { safeJSONParse } from './renderer.js';
 
-const API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const AI_STUDIO_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const VERTEX_EXPRESS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google';
 const UPLOAD_BASE = 'https://generativelanguage.googleapis.com/upload/v1beta/files';
 const INLINE_SIZE_LIMIT = 15 * 1024 * 1024; // 15 MB
 
@@ -31,17 +33,37 @@ export class AiError extends Error {
   }
 }
 
+function isVertexExpressKey(apiKey) {
+  return String(apiKey || '').trim().startsWith('AQ.');
+}
+
+function normalizeModelName(model) {
+  return String(model || 'gemini-2.5-flash')
+    .trim()
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/^models\//i, '');
+}
+
+function buildGenerateEndpoint(model, apiKey) {
+  const cleanModel = encodeURIComponent(normalizeModelName(model));
+  const cleanKey = encodeURIComponent(apiKey.trim());
+  if (isVertexExpressKey(apiKey)) {
+    return `${VERTEX_EXPRESS_BASE}/models/${cleanModel}:generateContent?key=${cleanKey}`;
+  }
+  return `${AI_STUDIO_BASE}/models/${cleanModel}:generateContent?key=${cleanKey}`;
+}
+
 function requireApiConfig() {
   const settings = getSettings();
   const apiKey = (settings.apiKey || '').trim();
   if (!apiKey) {
     throw new AiError(
-      'Gemini API Key belum diisi. Buka Pengaturan lalu masukkan API Key pribadi dari Google AI Studio.',
+      'Gemini API Key belum diisi. Buka Pengaturan lalu masukkan API Key pribadi Anda.',
       'NO_API_KEY',
       false
     );
   }
-  return { apiKey, model: getActiveModelName() };
+  return { apiKey, model: normalizeModelName(getActiveModelName()) };
 }
 
 function sleep(ms) {
@@ -67,7 +89,7 @@ async function mapHttpError(response) {
   }
   if (status === 404) {
     return new AiError(
-      `Model Gemini yang dipilih tidak ditemukan (${status}). Coba pilih gemini-2.5-flash di Pengaturan.`,
+      `Model Gemini tidak ditemukan (${status}).${detail ? ` Detail: ${detail}` : ' Cek nama model di Pengaturan atau gunakan gemini-2.5-flash.'}`,
       'MODEL_NOT_FOUND',
       false
     );
@@ -97,10 +119,18 @@ async function mapHttpError(response) {
 }
 
 /* ==========================================================================
-   GEMINI FILE API (RESUMABLE UPLOAD FOR FILES > 15 MB)
+   GEMINI FILE API (RESUMABLE UPLOAD FOR FILES > 15 MB, AI STUDIO KEYS ONLY)
    ========================================================================== */
 
 async function uploadFileToGemini(blob, mimeType, displayName, apiKey) {
+  if (isVertexExpressKey(apiKey)) {
+    throw new AiError(
+      'Kunci Vertex AI Express (AQ.) hanya mendukung unggah dokumen hingga 15 MB. Kompres PDF di bawah 15 MB atau gunakan API Key AIza... dari aistudio.google.com.',
+      'FILE_TOO_LARGE_VERTEX',
+      false
+    );
+  }
+
   const startRes = await fetch(`${UPLOAD_BASE}?key=${encodeURIComponent(apiKey)}`, {
     method: 'POST',
     headers: {
@@ -141,11 +171,10 @@ async function uploadFileToGemini(blob, mimeType, displayName, apiKey) {
   const fileName = fileInfo.name;
   let state = fileInfo.state;
 
-  // Tunggu sampai file siap diproses (ACTIVE)
   const maxPollAttempts = 20;
   for (let attempt = 0; attempt < maxPollAttempts && state === 'PROCESSING'; attempt += 1) {
     await sleep(1800);
-    const pollRes = await fetch(`${API_BASE}/${fileName}?key=${encodeURIComponent(apiKey)}`);
+    const pollRes = await fetch(`${AI_STUDIO_BASE}/${fileName}?key=${encodeURIComponent(apiKey)}`);
     if (!pollRes.ok) throw await mapHttpError(pollRes);
     const pollJson = await pollRes.json();
     state = pollJson.state;
@@ -160,7 +189,7 @@ async function uploadFileToGemini(blob, mimeType, displayName, apiKey) {
 
   return {
     uri: fileInfo.uri,
-    expiry: Date.now() + 45 * 60 * 60 * 1000 // Berlaku ~48 jam, pasang batas aman 45 jam
+    expiry: Date.now() + 45 * 60 * 60 * 1000
   };
 }
 
@@ -185,8 +214,8 @@ async function buildDocumentParts(doc, apiKey, onProgress = null) {
         return parts;
       }
 
-      // File > 15 MB: gunakan Gemini File API
-      if (doc.geminiFileUri && doc.geminiFileExpiry && doc.geminiFileExpiry > Date.now()) {
+      // File > 15 MB: gunakan Gemini File API (khusus AIza...)
+      if (!isVertexExpressKey(apiKey) && doc.geminiFileUri && doc.geminiFileExpiry && doc.geminiFileExpiry > Date.now()) {
         parts.push({
           fileData: {
             mimeType: doc.mimeType || 'application/pdf',
@@ -216,7 +245,6 @@ async function buildDocumentParts(doc, apiKey, onProgress = null) {
       return parts;
     }
 
-    // Fallback bila berasal dari backup JSON tanpa biner besar
     if (doc.mediaImages && doc.mediaImages.length > 0) {
       doc.mediaImages.forEach((img) => {
         parts.push({ inlineData: { mimeType: img.mimeType, data: img.base64 } });
@@ -228,7 +256,6 @@ async function buildDocumentParts(doc, apiKey, onProgress = null) {
     return parts;
   }
 
-  // DOCX / PPTX / TXT / MD / CSV
   if (doc.extractedText) {
     parts.push({
       text: `ISI DOKUMEN "${doc.title}" (${doc.fileType.toUpperCase()}):\n${doc.extractedText.slice(0, 90000)}`
@@ -271,10 +298,10 @@ function buildCompactSummaryContext(doc) {
 
 async function callGemini({ contents, systemInstruction, generationConfig = {}, overrideKey = null, overrideModel = null }) {
   const config = overrideKey && overrideModel
-    ? { apiKey: overrideKey.trim(), model: overrideModel.trim() }
+    ? { apiKey: overrideKey.trim(), model: normalizeModelName(overrideModel) }
     : requireApiConfig();
 
-  const endpoint = `${API_BASE}/models/${encodeURIComponent(config.model)}:generateContent?key=${encodeURIComponent(config.apiKey)}`;
+  const endpoint = buildGenerateEndpoint(config.model, config.apiKey);
   const body = { contents, generationConfig };
 
   if (systemInstruction) {
@@ -323,7 +350,6 @@ async function callGemini({ contents, systemInstruction, generationConfig = {}, 
         throw err;
       }
 
-      // Network offline / CORS / DNS
       const netErr = new AiError(
         'Gagal terhubung ke server Gemini API. Periksa koneksi internet Anda lalu coba lagi.',
         'NETWORK_ERROR',
@@ -349,14 +375,16 @@ export async function testApiConnection(apiKey, model) {
   if (!apiKey || !apiKey.trim()) {
     throw new AiError('Masukkan Gemini API Key terlebih dahulu sebelum mengetes koneksi.', 'NO_API_KEY', false);
   }
-  const activeModel = (model || 'gemini-2.5-flash').trim();
+  const activeModel = normalizeModelName(model || 'gemini-2.5-flash');
+  const providerLabel = isVertexExpressKey(apiKey) ? 'Vertex AI Express' : 'Google AI Studio';
+
   const reply = await callGemini({
     overrideKey: apiKey,
     overrideModel: activeModel,
     contents: [{ role: 'user', parts: [{ text: 'Balas hanya dengan kata: OK' }] }],
     generationConfig: { maxOutputTokens: 16, temperature: 0 }
   });
-  return { ok: true, model: activeModel, reply };
+  return { ok: true, model: `${activeModel} (${providerLabel})`, reply };
 }
 
 /* ==========================================================================
@@ -472,7 +500,6 @@ export async function generateQuizQuestions(docs, config) {
   const parts = [];
 
   for (const doc of docList) {
-    // Jika multi-dokumen pada simulasi ujian, kirim konteks multimodal untuk <= 2 dokumen atau ringkasan + teks untuk banyak dokumen
     if (docList.length <= 2) {
       const dParts = await buildDocumentParts(doc, apiKey);
       parts.push({ text: `=== SUMBER DOKUMEN: ${doc.title} ===` }, ...dParts);
@@ -665,7 +692,6 @@ export async function sendTutorMessage({ doc, history = [], userMessage, mode = 
   const { apiKey } = requireApiConfig();
   const contents = [];
 
-  // Sertakan materi dokumen pada giliran awal konteks bila dokumen aktif tersedia
   if (doc) {
     const docParts = await buildDocumentParts(doc, apiKey);
     if (docParts.length > 0) {
@@ -683,7 +709,6 @@ export async function sendTutorMessage({ doc, history = [], userMessage, mode = 
     }
   }
 
-  // Ambil 10 pesan riwayat terakhir agar hemat token dan tetap kontekstual
   const recentHistory = history.slice(-10);
   for (const msg of recentHistory) {
     const role = msg.role === 'user' ? 'user' : 'model';
@@ -696,7 +721,6 @@ export async function sendTutorMessage({ doc, history = [], userMessage, mode = 
     });
   }
 
-  // Susun pesan terbaru
   const currentParts = [];
   if (attachedImage && attachedImage.base64 && attachedImage.mimeType) {
     currentParts.push({
