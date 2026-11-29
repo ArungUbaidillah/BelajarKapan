@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="light" data-ambient-motion="active" data-exam-active="false">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis AI untuk rangkuman bersitasi, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
+  <meta name="theme-color" content="#D9E6EE">
+  <title>Belajar Kapan | Ruang Kerja Belajar AI</title>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400..600;1,6..72,400..600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..24,300..600,0..1,0" rel="stylesheet">
+
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+
+  <link rel="stylesheet" href="css/tokens.css">
+  <link rel="stylesheet" href="css/base.css">
+  <link rel="stylesheet" href="css/layout.css">
+  <link rel="stylesheet" href="css/components.css">
+
+  <script defer src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/mhchem.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.10.0/build/highlight.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/mammoth@1.8.0/mammoth.browser.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+</head>
+<body>
+  <a href="#mainContent" class="skip-link">Lewati ke konten utama</a>
+
+  <!-- ANIMATED LIQUID AURORA CANVAS (60FPS RADIAL-GRADIENT ORBS) -->
+  <div class="ambient-canvas" id="ambientCanvas" aria-hidden="true">
+    <div class="ambient-orb orb-1"></div>
+    <div class="ambient-orb orb-2"></div>
+    <div class="ambient-orb orb-3"></div>
+    <div class="ambient-orb orb-4"></div>
+    <div class="ambient-vignette"></div>
+  </div>
+
+  <div class="app-shell" id="appShell">
+    <div class="drawer-backdrop" id="sidebarBackdrop" hidden></div>
+
+    <!-- TOP FLOATING SPATIAL BAR (DESKTOP FLOATING CAPSULES / MOBILE COMPACT GLASS BAR) -->
+    <header class="spatial-topbar">
+      <div class="topbar-left">
+        <button type="button" class="icon-btn glass-icon-btn sidebar-open-trigger" id="btnOpenSidebar" aria-label="Buka daftar materi" aria-controls="sidebar">
+          <span class="material-symbols-rounded" aria-hidden="true">dock_to_right</span>
+        </button>
+        <div class="workspace-identity" id="workspaceIdentity">
+          <h1 class="workspace-title" id="workspaceTitle">Belajar Kapan</h1>
+          <p class="workspace-subtitle" id="workspaceSubtitle">Belum ada dokumen dipilih</p>
+        </div>
+      </div>
+
+      <!-- TIER 1 LIQUID GLASS: DESKTOP TOP FLOATING NAVIGATION CAPSULE -->
+      <nav class="glass-nav-dock liquid-glass glass-spotlight desktop-only" id="desktopNavDock" aria-label="Navigasi ruang kerja">
+        <div class="dock-indicator" id="desktopDockIndicator" aria-hidden="true"></div>
+        <button type="button" class="nav-dock-btn is-active" data-view="summary" aria-current="page">
+          <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
+          <span>Rangkuman</span>
+        </button>
+        <button type="button" class="nav-dock-btn" data-view="quiz">
+          <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
+          <span>Latihan &amp; Ujian</span>
+        </button>
+        <button type="button" class="nav-dock-btn" data-view="flashcards">
+          <span class="material-symbols-rounded" aria-hidden="true">style</span>
+          <span>Flashcards</span>
+          <span class="nav-badge" id="dueBadgeDesktop" hidden>0</span>
+        </button>
+        <button type="button" class="nav-dock-btn" data-view="mistakes">
+          <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
+          <span>Bank Kesalahan</span>
+          <span class="nav-badge nav-badge-danger" id="mistakeBadgeDesktop" hidden>0</span>
+        </button>
+      </nav>
+
+      <!-- TIER 1 LIQUID GLASS: UNIFIED TOP-RIGHT QUICK ACTIONS CAPSULE -->
+      <div class="topbar-right">
+        <div class="top-actions-capsule liquid-glass glass-spotlight" role="group" aria-label="Aksi cepat ruang kerja">
+          <button type="button" class="icon-btn capsule-btn" id="btnToggleTheme" aria-label="Ganti tema siang atau malam">
+            <span class="material-symbols-rounded" id="themeIconSidebar" aria-hidden="true">dark_mode</span>
+          </button>
+          <button type="button" class="icon-btn capsule-btn" id="btnOpenSettings" aria-label="Buka pengaturan API, latar dinamis, dan cadangan data">
+            <span class="material-symbols-rounded" aria-hidden="true">settings</span>
+          </button>
+          <span class="capsule-divider desktop-only" aria-hidden="true"></span>
+          <button type="button" class="btn capsule-tutor-btn desktop-only is-active" id="btnToggleChatDesktop" aria-expanded="true" aria-controls="chatPanel" aria-label="Tampilkan atau sembunyikan panel Tutor AI">
+            <span class="material-symbols-rounded" aria-hidden="true">forum</span>
+            <span class="chat-toggle-label">Tutor AI</span>
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- SPATIAL 3-WINDOW WORKSPACE BODY -->
+    <div class="spatial-body">
+      <!-- LEFT FLOATING GLASS SIDEBAR -->
+      <aside class="sidebar frosted-surface" id="sidebar" aria-label="Navigasi Materi">
+        <div class="sidebar-header">
+          <a href="#summary" class="brand-wordmark" id="brandHomeLink" aria-label="Belajar Kapan Beranda">
+            <span class="brand-title">Belajar Kapan</span>
+          </a>
+          <div class="sidebar-header-actions">
+            <button type="button" class="icon-btn mobile-only" id="btnCloseSidebar" aria-label="Tutup panel materi">
+              <span class="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
+            <button type="button" class="icon-btn desktop-only" id="btnCollapseSidebar" aria-label="Ciutkan panel materi" aria-expanded="true">
+              <span class="material-symbols-rounded" aria-hidden="true">left_panel_close</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="sidebar-primary-action">
+          <button type="button" class="btn btn-primary btn-pill btn-full" id="btnOpenUpload">
+            <span class="material-symbols-rounded" aria-hidden="true">upload_file</span>
+            <span>Unggah Dokumen</span>
+          </button>
+        </div>
+
+        <div class="sidebar-scroll">
+          <section class="sidebar-section" aria-labelledby="subjectsHeading">
+            <div class="sidebar-section-header">
+              <h2 id="subjectsHeading" class="sidebar-heading">Mata Pelajaran</h2>
+              <button type="button" class="icon-btn icon-btn-sm" id="btnAddSubject" aria-label="Tambah mata pelajaran">
+                <span class="material-symbols-rounded" aria-hidden="true">create_new_folder</span>
+              </button>
+            </div>
+            <ul class="subject-list" id="subjectList" role="list"></ul>
+          </section>
+
+          <section class="sidebar-section" aria-labelledby="documentsHeading">
+            <div class="sidebar-section-header">
+              <h2 id="documentsHeading" class="sidebar-heading">
+                Dokumen Belajar
+                <span class="count-pill" id="docCountBadge">0</span>
+              </h2>
+            </div>
+
+            <div class="sidebar-search">
+              <label for="docSearchInput" class="sr-only">Cari dokumen belajar</label>
+              <span class="material-symbols-rounded search-icon" aria-hidden="true">search</span>
+              <input type="search" id="docSearchInput" class="input-field input-search" placeholder="Cari judul dokumen..." autocomplete="off">
+            </div>
+
+            <div class="document-list" id="documentList" role="list"></div>
+          </section>
+        </div>
+      </aside>
+
+      <!-- CENTER SPATIAL GLASS STAGE (TIER 2 OPTICAL FROSTED READING SURFACE) -->
+      <div class="workspace-column frosted-surface">
+        <main class="workspace-main" id="mainContent" tabindex="-1">
+          <!-- VIEW 1: SUMMARY -->
+          <section class="workspace-view is-active" id="view-summary" data-view-panel="summary" aria-label="Rangkuman Materi">
+            <div class="view-toolbar" id="summaryToolbar" hidden>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleReadingFont" aria-pressed="false">
+                  <span class="material-symbols-rounded" aria-hidden="true">format_size</span>
+                  <span id="readingFontLabel">Font: Serif</span>
+                </button>
+                <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleDocPreview" aria-expanded="false" aria-controls="docPreviewPanel">
+                  <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
+                  <span>Pratinjau Dokumen</span>
+                </button>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-glass-subtle btn-sm" id="btnSummaryRegenerate">
+                  <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+                  <span>Buat Ulang Rangkuman</span>
+                </button>
+                <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickQuiz">
+                  <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
+                  <span>Buat Latihan Soal</span>
+                </button>
+                <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickFlashcards">
+                  <span class="material-symbols-rounded" aria-hidden="true">style</span>
+                  <span>Ekstrak Flashcards</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="doc-preview-panel" id="docPreviewPanel" hidden>
+              <div class="doc-preview-header">
+                <h2 class="doc-preview-title" id="docPreviewTitle">Pratinjau Dokumen</h2>
+                <div class="doc-preview-controls" id="pdfControls" hidden>
+                  <button type="button" class="icon-btn icon-btn-sm" id="btnPdfPrev" aria-label="Halaman sebelumnya">
+                    <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
+                  </button>
+                  <span class="mono-counter" id="pdfPageIndicator">1 / 1</span>
+                  <button type="button" class="icon-btn icon-btn-sm" id="btnPdfNext" aria-label="Halaman berikutnya">
+                    <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
+                  </button>
+                </div>
+                <button type="button" class="icon-btn icon-btn-sm" id="btnCloseDocPreview" aria-label="Tutup pratinjau dokumen">
+                  <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                </button>
+              </div>
+              <div class="doc-preview-body" id="docPreviewBody"></div>
+            </div>
+
+            <div class="reading-canvas font-serif" id="summaryContainer"></div>
+          </section>
+
+          <!-- VIEW 2: QUIZ & EXAM SIMULATION -->
+          <section class="workspace-view" id="view-quiz" data-view-panel="quiz" aria-label="Latihan Soal dan Simulasi Ujian" hidden>
+            <div class="view-subheader" id="quizModeHeader">
+              <div class="segmented-control segmented-two liquid-glass" id="quizSubmodeToggle" role="tablist" aria-label="Pilih mode latihan atau simulasi ujian">
+                <div class="segmented-indicator" id="quizSubmodeIndicator" aria-hidden="true"></div>
+                <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-quiz-submode="practice">
+                  <span class="material-symbols-rounded" aria-hidden="true">edit_note</span>
+                  <span>Latihan Mandiri</span>
+                </button>
+                <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-quiz-submode="exam">
+                  <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+                  <span>Simulasi Ujian</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="quiz-workspace" id="quizContainer"></div>
+          </section>
+
+          <!-- VIEW 3: SPACED REPETITION FLASHCARDS -->
+          <section class="workspace-view" id="view-flashcards" data-view-panel="flashcards" aria-label="Spaced Repetition Flashcards" hidden>
+            <div class="view-subheader wrap-subheader" id="flashcardsHeader">
+              <div class="subheader-info">
+                <h2 class="section-title">Spaced Repetition Flashcards</h2>
+                <p class="section-meta" id="fcDueStat">0 kartu jatuh tempo hari ini</p>
+              </div>
+              <div class="toolbar-group">
+                <button type="button" class="btn btn-glass-subtle btn-pill btn-sm" id="btnAddManualFlashcard">
+                  <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                  <span>Tambah Kartu</span>
+                </button>
+                <button type="button" class="btn btn-primary btn-pill btn-sm" id="btnExtractFlashcards">
+                  <span class="material-symbols-rounded" aria-hidden="true">style</span>
+                  <span>Ekstrak Flashcards</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="flashcards-workspace" id="flashcardsContainer"></div>
+          </section>
+
+          <!-- VIEW 4: MISTAKE VAULT -->
+          <section class="workspace-view" id="view-mistakes" data-view-panel="mistakes" aria-label="Bank Kesalahan" hidden>
+            <div class="view-subheader wrap-subheader" id="mistakesHeader">
+              <div class="subheader-info">
+                <h2 class="section-title">Bank Kesalahan</h2>
+                <p class="section-meta" id="mistakesStat">0 soal tersimpan</p>
+              </div>
+              <div class="toolbar-group filter-bar">
+                <div class="select-wrap">
+                  <label for="mistakeSubjectFilter" class="sr-only">Filter berdasarkan mata pelajaran</label>
+                  <select id="mistakeSubjectFilter" class="input-field select-compact">
+                    <option value="all">Semua Mata Pelajaran</option>
+                  </select>
+                </div>
+                <div class="select-wrap">
+                  <label for="mistakeStatusFilter" class="sr-only">Filter berdasarkan status penguasaan</label>
+                  <select id="mistakeStatusFilter" class="input-field select-compact">
+                    <option value="unmastered">Belum Tuntas</option>
+                    <option value="mastered">Sudah Dikuasai</option>
+                    <option value="all">Semua Status</option>
+                  </select>
+                </div>
+                <button type="button" class="btn btn-primary btn-pill btn-sm" id="btnStartMistakeDrill">
+                  <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                  <span>Mulai Drill Kesalahan</span>
+                </button>
+              </div>
+            </div>
+
+            <div class="mistakes-workspace" id="mistakesContainer"></div>
+          </section>
+        </main>
+      </div>
+
+      <!-- RIGHT FLOATING GLASS TUTOR PANEL (DESKTOP) / SLIDE-UP GLASS SHEET (MOBILE) -->
+      <div class="drawer-backdrop" id="chatBackdrop" hidden></div>
+      <aside class="chat-panel frosted-surface glass-spotlight" id="chatPanel" aria-label="Chatbox Tutor AI">
+        <div class="sheet-handle-bar mobile-only-flex" aria-hidden="true">
+          <span class="sheet-handle"></span>
+        </div>
+
+        <div class="chat-header">
+          <div class="chat-header-top">
+            <div class="chat-title-wrap">
+              <h2 class="chat-title">Tutor AI</h2>
+              <p class="chat-context-label" id="chatDocContext">Belum ada materi aktif</p>
+            </div>
+            <div class="chat-header-actions">
+              <button type="button" class="icon-btn icon-btn-sm" id="btnClearChatHistory" aria-label="Hapus riwayat chat dokumen ini">
+                <span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>
+              </button>
+              <button type="button" class="icon-btn icon-btn-sm" id="btnCloseChatMobile" aria-label="Tutup panel Tutor AI">
+                <span class="material-symbols-rounded" aria-hidden="true">close</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="segmented-control segmented-three liquid-glass" id="chatModeToggle" role="radiogroup" aria-label="Pilih mode respons Tutor AI">
+            <div class="segmented-indicator" id="chatModeIndicator" aria-hidden="true"></div>
+            <button type="button" class="segmented-btn is-active" role="radio" aria-checked="true" data-chat-mode="direct">Direct</button>
+            <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-chat-mode="socratic">Socratic</button>
+            <button type="button" class="segmented-btn" role="radio" aria-checked="false" data-chat-mode="feynman">Feynman</button>
+          </div>
+          <p class="chat-mode-hint" id="chatModeHint">Jawaban langsung, runtut, lengkap dengan langkah dan sitasi dokumen.</p>
+        </div>
+
+        <!-- EXAM LOCK OVERLAY -->
+        <div class="chat-exam-lock" id="chatExamLock" hidden>
+          <div class="exam-lock-card">
+            <span class="material-symbols-rounded lock-icon" aria-hidden="true">lock</span>
+            <h3>Chatbox dikunci selama Simulasi Ujian berlangsung</h3>
+            <p>Fokus pada pengerjaan ujian. Akses Tutor AI akan terbuka otomatis setelah ujian dikumpulkan atau dibatalkan.</p>
+            <button type="button" class="btn btn-glass-accent btn-pill" id="btnGoToExamFromLock">Kembali ke Ujian</button>
+          </div>
+        </div>
+
+        <div class="chat-messages" id="chatMessages" role="log" aria-live="polite" aria-relevant="additions"></div>
+
+        <form class="chat-composer" id="chatForm">
+          <div class="chat-context-chip" id="chatHighlightChip" hidden>
+            <span class="material-symbols-rounded chip-icon" aria-hidden="true">format_quote</span>
+            <span class="chip-text" id="chatHighlightChipText"></span>
+            <button type="button" class="icon-btn icon-btn-xs" id="btnClearHighlightChip" aria-label="Hapus kutipan teks terpilih">
+              <span class="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <div class="chat-attachment-preview" id="chatImagePreviewBar" hidden>
+            <img id="chatImageThumb" src="" alt="Pratinjau gambar lampiran" width="44" height="44">
+            <span class="attachment-name" id="chatImageFileName"></span>
+            <button type="button" class="icon-btn icon-btn-xs" id="btnClearChatImage" aria-label="Hapus gambar lampiran">
+              <span class="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
+          </div>
+
+          <div class="chat-input-row">
+            <input type="file" id="chatImageInput" accept="image/png,image/jpeg,image/webp" hidden>
+            <button type="button" class="icon-btn chat-attach-btn" id="btnAttachChatImage" aria-label="Lampirkan foto soal atau catatan">
+              <span class="material-symbols-rounded" aria-hidden="true">add_photo_alternate</span>
+            </button>
+            <label for="chatInput" class="sr-only">Tulis pertanyaan untuk Tutor AI</label>
+            <textarea id="chatInput" class="chat-textarea" rows="1" placeholder="Tanyakan konsep atau rumus..."></textarea>
+            <button type="submit" class="btn btn-primary btn-send" id="btnSendChat" aria-label="Kirim pesan ke Tutor AI">
+              <span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span>
+            </button>
+          </div>
+        </form>
+      </aside>
+    </div>
+  </div>
+
+  <!-- TIER 1 LIQUID GLASS (MOBILE < 900px): FLOATING CAPSULE DOCK + SIDE-BY-SIDE TUTOR AI GLASS BUTTON -->
+  <div class="mobile-floating-bar mobile-only-flex" id="mobileFloatingBar">
+    <nav class="mobile-glass-dock liquid-glass" id="mobileNavDock" aria-label="Navigasi utama mobile">
+      <div class="dock-indicator mobile-dock-indicator" id="mobileDockIndicator" aria-hidden="true"></div>
+      <button type="button" class="mobile-dock-btn is-active" data-view="summary" aria-current="page">
+        <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
+        <span>Rangkuman</span>
+      </button>
+      <button type="button" class="mobile-dock-btn" data-view="quiz">
+        <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
+        <span>Latihan</span>
+      </button>
+      <button type="button" class="mobile-dock-btn" data-view="flashcards">
+        <span class="dock-icon-wrap">
+          <span class="material-symbols-rounded" aria-hidden="true">style</span>
+          <span class="nav-badge nav-badge-dot" id="dueBadgeMobile" hidden>0</span>
+        </span>
+        <span>Flashcard</span>
+      </button>
+      <button type="button" class="mobile-dock-btn" data-view="mistakes">
+        <span class="dock-icon-wrap">
+          <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
+          <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeMobile" hidden>0</span>
+        </span>
+        <span>Salah</span>
+      </button>
+    </nav>
+
+    <button type="button" class="mobile-chat-fab liquid-glass" id="btnOpenChatMobile" aria-label="Buka Tutor AI" aria-controls="chatPanel">
+      <span class="material-symbols-rounded" aria-hidden="true">forum</span>
+      <span class="mobile-chat-fab-label">Tutor</span>
+    </button>
+  </div>
+
+  <!-- TIER 1 LIQUID GLASS: FLOATING HIGHLIGHT-TO-ASK POPOVER PILL -->
+  <div class="highlight-popover liquid-glass" id="highlightPopover" role="toolbar" aria-label="Aksi teks terpilih" hidden>
+    <button type="button" class="highlight-pill-btn" id="btnHighlightAsk">
+      <span class="material-symbols-rounded" aria-hidden="true">chat_bubble</span>
+      <span>Tanya di Chat</span>
+    </button>
+    <span class="highlight-divider" aria-hidden="true"></span>
+    <button type="button" class="highlight-pill-btn" id="btnHighlightExplain">
+      <span class="material-symbols-rounded" aria-hidden="true">school</span>
+      <span>Jelaskan Sederhana</span>
+    </button>
+  </div>
+
+  <!-- MODAL 1: UPLOAD DOCUMENT -->
+  <div class="modal-overlay" id="uploadModal" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle" hidden>
+    <div class="modal-card frosted-surface">
+      <div class="modal-header">
+        <h2 id="uploadModalTitle" class="modal-title">Unggah Dokumen Belajar</h2>
+        <button type="button" class="icon-btn" data-close-modal="uploadModal" aria-label="Tutup dialog unggah dokumen">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="uploadForm" class="modal-body">
+        <div class="form-field">
+          <label for="uploadSubjectSelect" class="field-label">Mata Pelajaran</label>
+          <select id="uploadSubjectSelect" class="input-field" required></select>
+        </div>
+
+        <div class="form-field">
+          <label for="uploadFileInput" class="field-label">Berkas Materi (PDF, DOCX, PPTX, Gambar, TXT, MD)</label>
+          <div class="dropzone glass-spotlight" id="uploadDropzone" tabindex="0" role="button" aria-label="Pilih atau seret berkas materi ke sini">
+            <span class="liquid-ripple-ring ring-1" aria-hidden="true"></span>
+            <span class="liquid-ripple-ring ring-2" aria-hidden="true"></span>
+            <input type="file" id="uploadFileInput" accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.txt,.md,.csv" hidden>
+            <span class="dropzone-orb" aria-hidden="true">
+              <span class="material-symbols-rounded dropzone-icon">cloud_upload</span>
+            </span>
+            <p class="dropzone-title">Seret berkas ke sini atau klik untuk memilih</p>
+            <p class="dropzone-hint">Mendukung PDF rumus sains/scan, Word, PowerPoint, foto soal (PNG/JPG), dan teks.</p>
+          </div>
+          <div class="selected-file-banner" id="uploadFileInfo" hidden>
+            <span class="material-symbols-rounded" aria-hidden="true">description</span>
+            <div class="selected-file-meta">
+              <strong id="uploadFileName"></strong>
+              <span id="uploadFileSize"></span>
+            </div>
+            <button type="button" class="icon-btn icon-btn-sm" id="btnClearUploadFile" aria-label="Hapus pilihan berkas">
+              <span class="material-symbols-rounded" aria-hidden="true">close</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="uploadCustomTitle" class="field-label">Judul Materi (Opsional)</label>
+          <input type="text" id="uploadCustomTitle" class="input-field" placeholder="Otomatis mengikuti nama berkas bila dikosongkan">
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn btn-glass-subtle btn-pill" data-close-modal="uploadModal">Batal</button>
+          <button type="submit" class="btn btn-primary btn-pill" id="btnSubmitUpload">
+            <span class="material-symbols-rounded" aria-hidden="true">upload_file</span>
+            <span>Proses Dokumen</span>
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 2: ADD SUBJECT -->
+  <div class="modal-overlay" id="subjectModal" role="dialog" aria-modal="true" aria-labelledby="subjectModalTitle" hidden>
+    <div class="modal-card modal-card-sm frosted-surface">
+      <div class="modal-header">
+        <h2 id="subjectModalTitle" class="modal-title">Tambah Mata Pelajaran</h2>
+        <button type="button" class="icon-btn" data-close-modal="subjectModal" aria-label="Tutup dialog tambah mata pelajaran">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="subjectForm" class="modal-body">
+        <div class="form-field">
+          <label for="subjectNameInput" class="field-label">Nama Mata Pelajaran</label>
+          <input type="text" id="subjectNameInput" class="input-field" placeholder="Contoh: Fisika, Matematika Lanjut, Kimia" required maxlength="60">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-glass-subtle btn-pill" data-close-modal="subjectModal">Batal</button>
+          <button type="submit" class="btn btn-primary btn-pill" id="btnSaveSubject">Simpan Mata Pelajaran</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 3: MANUAL FLASHCARD ADD / EDIT -->
+  <div class="modal-overlay" id="flashcardModal" role="dialog" aria-modal="true" aria-labelledby="flashcardModalTitle" hidden>
+    <div class="modal-card frosted-surface">
+      <div class="modal-header">
+        <h2 id="flashcardModalTitle" class="modal-title">Tambah Flashcard Manual</h2>
+        <button type="button" class="icon-btn" data-close-modal="flashcardModal" aria-label="Tutup dialog flashcard">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="flashcardForm" class="modal-body">
+        <input type="hidden" id="fcEditId" value="">
+        <div class="form-field">
+          <label for="fcFrontInput" class="field-label">Sisi Depan (Pertanyaan atau Istilah, mendukung LaTeX $...$)</label>
+          <textarea id="fcFrontInput" class="input-field textarea-field" rows="3" required placeholder="Contoh: Tuliskan persamaan reaksi pembakaran sempurna metana ($\ce{CH4}$)."></textarea>
+        </div>
+        <div class="form-field">
+          <label for="fcBackInput" class="field-label">Sisi Belakang (Jawaban atau Rumus)</label>
+          <textarea id="fcBackInput" class="input-field textarea-field" rows="4" required placeholder="Contoh: $\ce{CH4 + 2O2 -> CO2 + 2H2O}$"></textarea>
+        </div>
+        <div class="form-field">
+          <label for="fcCitationInput" class="field-label">Sitasi Sumber (Opsional)</label>
+          <input type="text" id="fcCitationInput" class="input-field" placeholder="Contoh: Hal. 14 atau Slide 6">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-glass-subtle btn-pill" data-close-modal="flashcardModal">Batal</button>
+          <button type="submit" class="btn btn-primary btn-pill" id="btnSaveFlashcard">Simpan Kartu</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 4: SETTINGS (API KEY + MODEL + EYE COMFORT AMBIENT MOTION + BACKUP) -->
+  <div class="modal-overlay" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle" hidden>
+    <div class="modal-card frosted-surface">
+      <div class="modal-header">
+        <h2 id="settingsModalTitle" class="modal-title">Pengaturan Belajar Kapan</h2>
+        <button type="button" class="icon-btn" data-close-modal="settingsModal" aria-label="Tutup pengaturan">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="settingsForm" class="modal-body">
+        <div class="settings-block">
+          <h3 class="settings-block-title">Koneksi Gemini API (BYOK)</h3>
+          <p class="settings-helper">Kunci API hanya disimpan di peramban perangkat ini dan langsung terhubung ke Google Gemini API.</p>
+
+          <div class="form-field">
+            <label for="apiKeyInput" class="field-label">Gemini API Key</label>
+            <div class="input-with-action">
+              <input type="password" id="apiKeyInput" class="input-field" placeholder="AIza..." autocomplete="off">
+              <button type="button" class="icon-btn" id="btnToggleApiKeyVis" aria-label="Tampilkan atau sembunyikan API Key">
+                <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="form-field">
+            <label for="modelSelect" class="field-label">Model Gemini</label>
+            <select id="modelSelect" class="input-field">
+              <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat, hemat kuota, default)</option>
+              <option value="gemini-2.5-pro">gemini-2.5-pro (Analisis rumus rumit &amp; dokumen panjang)</option>
+              <option value="custom">Model kustom...</option>
+            </select>
+          </div>
+
+          <div class="form-field" id="customModelGroup" hidden>
+            <label for="customModelInput" class="field-label">Nama Model Kustom</label>
+            <input type="text" id="customModelInput" class="input-field" placeholder="Contoh: gemini-2.5-flash-preview-05-20">
+          </div>
+
+          <div class="api-test-row">
+            <button type="button" class="btn btn-glass-accent btn-pill" id="btnTestApi">
+              <span class="material-symbols-rounded" aria-hidden="true">network_check</span>
+              <span>Tes Koneksi API</span>
+            </button>
+            <button type="submit" class="btn btn-primary btn-pill" id="btnSaveSettings">Simpan Pengaturan</button>
+          </div>
+          <div class="api-test-result" id="apiTestResult" role="status" aria-live="polite" hidden></div>
+        </div>
+
+        <hr class="modal-divider">
+
+        <div class="settings-block">
+          <h3 class="settings-block-title">Kenyamanan Mata &amp; Latar Spatial</h3>
+          <div class="setting-toggle-row">
+            <div class="setting-toggle-copy">
+              <span class="field-label" id="ambientMotionLabel">Animasi Latar Dinamis</span>
+              <span class="settings-helper" id="ambientMotionDesc">Aktif: gradasi aurora mengalir halus. Otomatis berhenti saat Simulasi Ujian.</span>
+            </div>
+            <button type="button" class="ios-switch" id="btnToggleAmbientMotion" role="switch" aria-checked="true" aria-labelledby="ambientMotionLabel">
+              <span class="ios-switch-thumb" aria-hidden="true"></span>
+            </button>
+          </div>
+        </div>
+
+        <hr class="modal-divider">
+
+        <div class="settings-block">
+          <h3 class="settings-block-title">Cadangan &amp; Sinkronisasi Portable</h3>
+          <p class="settings-helper">Ekspor seluruh mata pelajaran, rangkuman, riwayat chat, Bank Kesalahan, dan jadwal Flashcards SM-2 dari Belajar Kapan ke satu berkas JSON.</p>
+          <div class="backup-actions">
+            <button type="button" class="btn btn-glass-subtle btn-pill" id="btnExportBackup">
+              <span class="material-symbols-rounded" aria-hidden="true">download</span>
+              <span>Ekspor Data Belajar (.json)</span>
+            </button>
+            <input type="file" id="importBackupInput" accept="application/json,.json" hidden>
+            <button type="button" class="btn btn-glass-subtle btn-pill" id="btnImportBackup">
+              <span class="material-symbols-rounded" aria-hidden="true">upload</span>
+              <span>Impor Data Belajar (.json)</span>
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: ACCESSIBLE CONFIRMATION DIALOG -->
+  <div class="modal-overlay" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" hidden>
+    <div class="modal-card modal-card-sm frosted-surface">
+      <div class="modal-header">
+        <h2 id="confirmTitle" class="modal-title">Konfirmasi Tindakan</h2>
+        <button type="button" class="icon-btn" data-close-modal="confirmModal" aria-label="Tutup konfirmasi">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <div class="modal-body">
+        <p id="confirmMessage" class="confirm-text"></p>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-glass-subtle btn-pill" id="btnConfirmCancel">Batal</button>
+          <button type="button" class="btn btn-danger btn-pill" id="btnConfirmOk">Lanjutkan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOAST NOTIFICATIONS -->
+  <div class="toast-container" id="toastContainer" role="status" aria-live="polite" aria-atomic="true"></div>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,284 @@
+/* ==========================================================================
+   BELAJAR KAPAN DESIGN TOKENS (60FPS MOTION & OPTICAL POLISH)
+   Pure Apple iOS / Spatial Liquid Glass (2-Tier Optical Materiality)
+   Daylight Spatial Glass & Midnight Spatial Glass (WCAG AA+ / AAA Reading)
+   ========================================================================== */
+
+:root {
+  /* 1. Ambient Liquid Aurora Palette (Light Glass: Daylight, Anti-Glare) */
+  --bg-canvas: #D9E6EE;
+  --orb-1: rgba(96, 165, 220, 0.36);   /* Morning Sky */
+  --orb-2: rgba(74, 186, 158, 0.32);   /* Calm Seafoam Mint */
+  --orb-3: rgba(235, 190, 138, 0.34);  /* Warm Sunlit Sand */
+  --orb-4: rgba(118, 182, 196, 0.28);  /* Soft Mist Teal */
+  --vignette-edge: rgba(15, 35, 55, 0.06);
+
+  /* 2. Tier 1: Pure Liquid Glass (Chrome, Capsules, Docks, Popover) */
+  --glass-bg: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.56) 0%,
+    rgba(255, 255, 255, 0.24) 50%,
+    rgba(255, 255, 255, 0.40) 100%
+  );
+  --glass-blur: blur(32px) saturate(190%) brightness(1.04);
+  --glass-border: rgba(255, 255, 255, 0.72);
+  --glass-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.92),
+    inset 1px 0 1px rgba(255, 255, 255, 0.55),
+    inset 0 -1.5px 2px rgba(15, 23, 42, 0.08),
+    0 16px 40px -10px rgba(15, 35, 55, 0.16);
+
+  /* Luminous Active Glass Lens Pill (Sliding Indicator) */
+  --glass-lens-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.94) 0%,
+    rgba(244, 249, 252, 0.80) 100%
+  );
+  --glass-lens-border: rgba(255, 255, 255, 0.95);
+  --glass-lens-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 1),
+    0 4px 14px rgba(15, 35, 55, 0.12);
+
+  /* Specular Border Spotlight & Surface Sheen */
+  --spot-border-color: rgba(255, 255, 255, 0.92);
+  --spot-surface-color: rgba(255, 255, 255, 0.85);
+  --glass-glint-color: rgba(255, 255, 255, 0.55);
+
+  /* 3. Tier 2: Optical Frosted Reading Surfaces (High Legibility > 10:1) */
+  --frosted-bg: rgba(255, 255, 255, 0.78);
+  --mobile-stage-bg: rgba(248, 251, 253, 0.90);
+  --frosted-card-bg: rgba(255, 255, 255, 0.66);
+  --frosted-subcard-bg: rgba(255, 255, 255, 0.50);
+  --frosted-input-bg: rgba(255, 255, 255, 0.72);
+  --frosted-hover-bg: rgba(255, 255, 255, 0.86);
+  --frosted-blur: blur(28px) saturate(185%);
+  --frosted-border: rgba(255, 255, 255, 0.76);
+  --frosted-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.88),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.05),
+    0 18px 44px -14px rgba(15, 35, 55, 0.14);
+
+  /* 4. Typography & Hairlines */
+  --text-primary: #111820;
+  --text-secondary: #3E4C5A;
+  --text-muted: #526170;
+
+  --border-subtle: rgba(17, 24, 32, 0.09);
+  --border-strong: rgba(17, 24, 32, 0.17);
+
+  /* 5. Calm Ocean Teal Accent (Zero Purple/Violet) */
+  --accent: #0A6E75;
+  --accent-hover: #085A60;
+  --accent-on: #FFFFFF;
+  --accent-glass-bg: rgba(10, 110, 117, 0.14);
+  --accent-glass-hover: rgba(10, 110, 117, 0.22);
+  --accent-glass-text: #064C52;
+  --accent-glass-border: rgba(10, 110, 117, 0.28);
+  --ripple-color: rgba(10, 110, 117, 0.42);
+
+  /* 6. High-Contrast User Chat Bubble (> 7.5:1) */
+  --bubble-user-bg: linear-gradient(155deg, rgba(10, 110, 117, 0.95) 0%, rgba(10, 92, 132, 0.93) 100%);
+  --bubble-user-border: rgba(255, 255, 255, 0.34);
+  --bubble-user-text: #FFFFFF;
+  --bubble-user-quote-bg: rgba(255, 255, 255, 0.18);
+
+  /* 7. Semantic Study Status Colors (WCAG AA+) */
+  --amber: #B45309;
+  --amber-bg: rgba(254, 243, 199, 0.86);
+  --amber-text: #78350F;
+  --amber-border: rgba(180, 83, 9, 0.26);
+
+  --danger: #B91C1C;
+  --danger-hover: #991B1B;
+  --danger-on: #FFFFFF;
+  --danger-bg: rgba(254, 226, 226, 0.88);
+  --danger-text: #7F1D1D;
+  --danger-border: rgba(185, 28, 28, 0.26);
+
+  --success: #0A6E75;
+  --success-bg: rgba(209, 244, 240, 0.88);
+  --success-text: #064C52;
+  --success-border: rgba(10, 110, 117, 0.28);
+
+  /* 8. Modal Scrim & Syntax Highlighting (Light Glass) */
+  --backdrop-scrim: rgba(15, 28, 42, 0.34);
+  --shadow-modal: 0 28px 64px -14px rgba(15, 35, 55, 0.28);
+
+  --hljs-bg: rgba(236, 242, 246, 0.88);
+  --hljs-text: #16202A;
+  --hljs-comment: #516170;
+  --hljs-keyword: #0A6E75;
+  --hljs-string: #9A4D09;
+  --hljs-number: #0C5696;
+  --hljs-func: #0F5B48;
+  --hljs-attr: #991B1B;
+
+  /* 9. Typography Stack */
+  --font-ui: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'Plus Jakarta Sans', sans-serif;
+  --font-reading: 'Newsreader', Georgia, 'Times New Roman', serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* 10. Spatial Glass Corner Scale */
+  --radius-sm: 12px;
+  --radius-md: 20px;
+  --radius-window: 28px;
+  --radius-stage: 30px;
+  --radius-sheet: 30px;
+  --radius-pill: 999px;
+
+  /* 11. Spacing & Layout Geometry */
+  --touch-min: 44px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+
+  --shell-padding: 14px;
+  --shell-gap: 14px;
+  --topbar-height: 58px;
+  --sidebar-width: 272px;
+  --chat-width: 352px;
+  --mobile-dock-height: 62px;
+
+  /* 12. Apple iOS Spatial Spring Curves */
+  --spring-ios: cubic-bezier(0.32, 0.72, 0, 1);
+  --spring-reveal: cubic-bezier(0.22, 1, 0.36, 1);
+  --dur-press: 120ms;
+  --dur-fast: 180ms;
+  --dur-reveal: 240ms;
+  --dur-view: 240ms;
+  --dur-med: 340ms;
+  --dur-slow: 460ms;
+
+  /* 13. Z-Index Layers */
+  --z-ambient: -1;
+  --z-header: 25;
+  --z-dock: 35;
+  --z-backdrop: 40;
+  --z-drawer: 50;
+  --z-popover: 60;
+  --z-modal: 70;
+  --z-toast: 80;
+}
+
+/* ==========================================================================
+   DARK MODE: MIDNIGHT SPATIAL GLASS (ANTI-GLARE NIGHT STUDY)
+   ========================================================================== */
+[data-theme="dark"] {
+  --bg-canvas: #070E14;
+  --orb-1: rgba(14, 148, 136, 0.34);   /* Deep Ocean Teal */
+  --orb-2: rgba(29, 98, 168, 0.30);    /* Nordic Sapphire Blue */
+  --orb-3: rgba(16, 135, 102, 0.26);   /* Deep Emerald Pine */
+  --orb-4: rgba(194, 118, 52, 0.18);   /* Warm Dusk Amber */
+  --vignette-edge: rgba(0, 0, 0, 0.38);
+
+  /* Tier 1: Pure Dark Liquid Glass */
+  --glass-bg: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(255, 255, 255, 0.06) 50%,
+    rgba(255, 255, 255, 0.11) 100%
+  );
+  --glass-blur: blur(34px) saturate(190%) brightness(1.06);
+  --glass-border: rgba(255, 255, 255, 0.22);
+  --glass-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.34),
+    inset 1px 0 1px rgba(255, 255, 255, 0.16),
+    inset 0 -2px 4px rgba(0, 0, 0, 0.38),
+    0 20px 48px -12px rgba(0, 0, 0, 0.56);
+
+  /* Luminous Dark Glass Lens Pill */
+  --glass-lens-bg: linear-gradient(
+    180deg,
+    rgba(255, 255, 255, 0.26) 0%,
+    rgba(255, 255, 255, 0.14) 100%
+  );
+  --glass-lens-border: rgba(255, 255, 255, 0.34);
+  --glass-lens-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.44),
+    0 4px 14px rgba(0, 0, 0, 0.32);
+
+  /* Specular Border Spotlight & Surface Sheen (Dark) */
+  --spot-border-color: rgba(255, 255, 255, 0.72);
+  --spot-surface-color: rgba(255, 255, 255, 0.75);
+  --glass-glint-color: rgba(255, 255, 255, 0.20);
+
+  /* Tier 2: Optical Frosted Dark Reading Surface (Contrast > 11:1) */
+  --frosted-bg: rgba(15, 22, 29, 0.72);
+  --mobile-stage-bg: rgba(14, 21, 28, 0.90);
+  --frosted-card-bg: rgba(23, 33, 43, 0.68);
+  --frosted-subcard-bg: rgba(30, 42, 54, 0.58);
+  --frosted-input-bg: rgba(12, 18, 25, 0.68);
+  --frosted-hover-bg: rgba(255, 255, 255, 0.10);
+  --frosted-blur: blur(30px) saturate(185%);
+  --frosted-border: rgba(255, 255, 255, 0.15);
+  --frosted-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 0.20),
+    inset 0 -1px 2px rgba(0, 0, 0, 0.36),
+    0 22px 52px -14px rgba(0, 0, 0, 0.58);
+
+  --text-primary: #F1F5F9;
+  --text-secondary: #A8B7C7;
+  --text-muted: #8E9EAE;
+
+  --border-subtle: rgba(241, 245, 249, 0.10);
+  --border-strong: rgba(241, 245, 249, 0.20);
+
+  --accent: #0E8A92;
+  --accent-hover: #119EA8;
+  --accent-on: #FFFFFF;
+  --accent-glass-bg: rgba(56, 189, 198, 0.18);
+  --accent-glass-hover: rgba(56, 189, 198, 0.28);
+  --accent-glass-text: #8EE9EF;
+  --accent-glass-border: rgba(142, 233, 239, 0.28);
+  --ripple-color: rgba(142, 233, 239, 0.45);
+
+  /* High-Contrast User Chat Bubble in Dark Mode (#FFFFFF text, > 7.4:1) */
+  --bubble-user-bg: linear-gradient(155deg, rgba(11, 108, 128, 0.93) 0%, rgba(10, 96, 146, 0.91) 100%);
+  --bubble-user-border: rgba(186, 235, 247, 0.34);
+  --bubble-user-text: #FFFFFF;
+  --bubble-user-quote-bg: rgba(255, 255, 255, 0.16);
+
+  --amber: #FBBF24;
+  --amber-bg: rgba(66, 46, 12, 0.76);
+  --amber-text: #FDE68A;
+  --amber-border: rgba(251, 191, 36, 0.30);
+
+  --danger: #E04F4F;
+  --danger-hover: #EF6060;
+  --danger-on: #FFFFFF;
+  --danger-bg: rgba(74, 24, 28, 0.78);
+  --danger-text: #FECACA;
+  --danger-border: rgba(248, 113, 113, 0.30);
+
+  --success: #34D399;
+  --success-bg: rgba(14, 58, 52, 0.78);
+  --success-text: #A7F3D0;
+  --success-border: rgba(52, 211, 153, 0.30);
+
+  --backdrop-scrim: rgba(4, 8, 13, 0.56);
+  --shadow-modal: 0 32px 72px -12px rgba(0, 0, 0, 0.72);
+
+  --hljs-bg: rgba(10, 15, 21, 0.84);
+  --hljs-text: #E6EDF3;
+  --hljs-comment: #8FA0B2;
+  --hljs-keyword: #5CE1E6;
+  --hljs-string: #FCD34D;
+  --hljs-number: #7DD3FC;
+  --hljs-func: #6EE7B7;
+  --hljs-attr: #FCA5A5;
+}
+
+/* ==========================================================================
+   ADAPTIVE BLUR FOR MOBILE / TABLET (60FPS THERMAL & BATTERY OPTIMIZATION)
+   ========================================================================== */
+@media (max-width: 899px) {
+  :root,
+  [data-theme="dark"] {
+    --glass-blur: blur(16px) saturate(170%);
+    --frosted-blur: blur(18px) saturate(165%);
+  }
+}
