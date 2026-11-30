@@ -1,52 +1,34 @@
 /* ==========================================================================
-   BELAJAR KAPAN: GROQ AI AGENT CLIENT (CLOUDFLARE WORKER PROXY EDITION)
+   BELAJAR KAPAN: GROQ AI AGENT CLIENT (PRODUCTION MODELS EDITION)
    - Priority Routing:
      1) Custom Groq API Key di Pengaturan (opsional per siswa)
-     2) GROQ_PROXY_URL (Cloudflare Worker — default aman untuk sekelas)
-     3) DEFAULT_GROQ_API_KEY (darurat lokal saja; KOSONGKAN di repo publik!)
-   - Text Models: llama-3.3-70b-versatile (default) / llama-3.1-8b-instant
-   - Vision Model: meta-llama/llama-4-scout-17b-16e-instruct (max 4 img/req)
-   - Hybrid PDF Scan Auto-Vision Transcription + Smart Chunking Anti-413
+     2) GROQ_PROXY_URL (Cloudflare Worker)
+     3) DEFAULT_GROQ_API_KEY (darurat lokal saja; KOSONGKAN di repo publik)
+   - Production Models: llama-3.3-70b-versatile, openai/gpt-oss-120b,
+     openai/gpt-oss-20b, llama-3.1-8b-instant
    - Exponential Backoff Auto-Retry (2s -> 4s -> 8s) for HTTP 429
    - Strict JSON Mode + Safe LaTeX/mhchem Parser
    ========================================================================== */
 
-import {
-  getSettings,
-  getActiveModelName,
-  getActiveVisionModelName,
-  putItem
-} from './db.js';
-import {
-  compressImageBlobToJpeg,
-  renderPdfPagesToJpeg
-} from './file-parser.js';
+import { getSettings, getActiveModelName } from './db.js';
 import { safeJSONParse } from './renderer.js';
 import { showToast } from './ui.js';
 
-/* ==========================================================================
-   KONFIGURASI GROQ PROXY (TEMPEL URL CLOUDFLARE WORKER ANDA DI SINI)
-   ========================================================================== */
-export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev/';
-export const DEFAULT_GROQ_API_KEY = ''; // HANYA untuk uji lokal darurat. WAJIB kosong saat push ke GitHub!
+export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.GANTI-SUBDOMAIN-ANDA.workers.dev';
+export const DEFAULT_GROQ_API_KEY = '';
 
 export const GROQ_DIRECT_URL = 'https://api.groq.com/openai/v1/chat/completions';
 export const DEFAULT_TEXT_MODEL = 'llama-3.3-70b-versatile';
-export const DEFAULT_VISION_MODEL = 'meta-llama/llama-4-scout-17b-16e-instruct';
+export const DEFAULT_VISION_MODEL = 'llama-3.3-70b-versatile';
 
 const GROQ_TEXT_FALLBACKS = [
   'llama-3.3-70b-versatile',
-  'llama-3.1-8b-instant',
-  'meta-llama/llama-4-scout-17b-16e-instruct'
-];
-
-const GROQ_VISION_FALLBACKS = [
-  'meta-llama/llama-4-scout-17b-16e-instruct',
-  'meta-llama/llama-4-maverick-17b-128e-instruct'
+  'openai/gpt-oss-120b',
+  'openai/gpt-oss-20b',
+  'llama-3.1-8b-instant'
 ];
 
 const RETRY_DELAYS_MS = [2000, 4000, 8000];
-const VISION_BATCH_SIZE = 4; // Maksimal 4 gambar per permintaan (< 4 MB payload Groq)
 
 const SCIENCE_FORMAT_RULES = `
 ATURAN PENULISAN SIMBOL SAINS DAN MATEMATIKA (WAJIB DIPATUHI):
@@ -55,7 +37,7 @@ ATURAN PENULISAN SIMBOL SAINS DAN MATEMATIKA (WAJIB DIPATUHI):
 3. Pertahankan notasi asli dokumen, termasuk notasi logaritma Indonesia seperti \${}^{2}\\log 8\$, vektor $\\vec{F}$, integral, matriks, pangkat, dan satuan SI.
 4. DILARANG menggunakan karakter em dash (tanda pisah panjang). Gunakan koma, titik, titik dua, atau tanda kurung.
 5. Gunakan bahasa Indonesia yang jernih, akademis, presisi, dan mudah dipahami pelajar.
-6. Selalu sertakan penanda sitasi sumber yang jujur sesuai dokumen seperti [Hal. 4], [Slide 2], [Nama File • Hal. 4], atau [Gambar]. Jangan mengarang halaman atau fakta yang tidak ada di dokumen.
+6. Selalu sertakan penanda sitasi sumber yang jujur sesuai dokumen seperti [Hal. 4], [Slide 2], [Nama File • Hal. 4], atau [Bagian 1]. Jangan mengarang halaman atau fakta yang tidak ada di dokumen.
 `.trim();
 
 const STRICT_JSON_RULES = `
@@ -138,8 +120,7 @@ function requireGroqRoute(overridePersonalKey = null) {
   }
   return {
     ...info,
-    textModel: getActiveModelName() || DEFAULT_TEXT_MODEL,
-    visionModel: getActiveVisionModelName() || DEFAULT_VISION_MODEL
+    textModel: getActiveModelName() || DEFAULT_TEXT_MODEL
   };
 }
 
@@ -155,7 +136,7 @@ async function mapGroqHttpError(response) {
   const status = response.status;
   if (status === 401 || status === 403) {
     return new AiError(
-      `Akses Groq API ditolak (${status}). Periksa Groq API Key pribadi Anda atau pengaturan Cloudflare Worker.${detail ? ` Detail: ${detail}` : ''}`,
+      `Akses Groq API ditolak (${status}). Periksa Groq API Key pribadi Anda atau secret GROQ_API_KEY di Cloudflare Worker.${detail ? ` Detail: ${detail}` : ''}`,
       'AUTH_ERROR',
       false
     );
@@ -169,7 +150,7 @@ async function mapGroqHttpError(response) {
   }
   if (status === 413) {
     return new AiError(
-      `Ukuran materi melebihi batas satu permintaan Groq (413). Sistem akan memotong materi secara otomatis.${detail ? ` Detail: ${detail}` : ''}`,
+      `Ukuran materi melebihi batas satu permintaan Groq (413).${detail ? ` Detail: ${detail}` : ''}`,
       'PAYLOAD_TOO_LARGE',
       false
     );
@@ -226,13 +207,9 @@ function parseAiJson(rawText) {
   }
 }
 
-/* ==========================================================================
-   CORE GROQ CHAT COMPLETIONS CLIENT (EXPONENTIAL BACKOFF 2s -> 4s -> 8s)
-   ========================================================================== */
-function buildModelCandidates(preferredModel, isVision) {
-  const defaults = isVision ? GROQ_VISION_FALLBACKS : GROQ_TEXT_FALLBACKS;
+function buildModelCandidates(preferredModel) {
   const cleanPref = String(preferredModel || '').trim();
-  const list = cleanPref ? [cleanPref, ...defaults] : [...defaults];
+  const list = cleanPref ? [cleanPref, ...GROQ_TEXT_FALLBACKS] : [...GROQ_TEXT_FALLBACKS];
   return [...new Set(list)];
 }
 
@@ -240,7 +217,6 @@ async function callGroq({
   messages,
   systemInstruction = '',
   expectJson = false,
-  isVision = false,
   temperature = 0.3,
   maxTokens = 4096,
   overrideKey = null,
@@ -248,8 +224,8 @@ async function callGroq({
   onStatus = null
 }) {
   const route = requireGroqRoute(overrideKey);
-  const preferredModel = overrideModel || (isVision ? route.visionModel : route.textModel);
-  const candidates = buildModelCandidates(preferredModel, isVision);
+  const preferredModel = overrideModel || route.textModel;
+  const candidates = buildModelCandidates(preferredModel);
 
   const fullMessages = systemInstruction
     ? [{ role: 'system', content: systemInstruction }, ...messages]
@@ -260,7 +236,7 @@ async function callGroq({
     headers.Authorization = `Bearer ${route.apiKey}`;
   }
 
-  let lastError = null;
+  let primaryError = null;
   let notifiedBusy429 = false;
 
   for (let mIdx = 0; mIdx < candidates.length; mIdx += 1) {
@@ -288,17 +264,16 @@ async function callGroq({
 
         if (!response.ok) {
           const mapped = await mapGroqHttpError(response);
+          if (mIdx === 0 && !primaryError) primaryError = mapped;
+
           const msgLower = String(mapped.message || '').toLowerCase();
 
-          // Fallback bila model menolak response_format json_object
           if (response.status === 400 && useJsonFormat && /json|response_format/i.test(msgLower)) {
             useJsonFormat = false;
             continue;
           }
 
-          // Exponential backoff 2s -> 4s -> 8s saat HTTP 429 (kelas ramai)
           if (response.status === 429) {
-            lastError = mapped;
             if (attempt < RETRY_DELAYS_MS.length) {
               const retryAfterSec = Number(response.headers.get('Retry-After') || 0);
               const delayMs = retryAfterSec > 0 && retryAfterSec <= 12
@@ -316,21 +291,19 @@ async function callGroq({
               continue;
             }
             if (hasMoreModels) break;
-            throw mapped;
+            throw primaryError || mapped;
           }
 
-          // Pindah model cadangan bila 404 / decommissioned / 5xx
           if (
             [404, 500, 502, 503].includes(response.status) ||
             /decommission|not found|does not exist/i.test(msgLower)
           ) {
-            lastError = mapped;
             if (hasMoreModels) break;
             if (attempt < 2) {
               await sleep(RETRY_DELAYS_MS[attempt]);
               continue;
             }
-            throw mapped;
+            throw primaryError || mapped;
           }
 
           throw mapped;
@@ -356,13 +329,13 @@ async function callGroq({
       } catch (err) {
         if (err instanceof AiError) {
           if (err.code === 'AUTH_ERROR' || err.code === 'NO_AI_ROUTE') throw err;
-          lastError = err;
+          if (mIdx === 0 && !primaryError) primaryError = err;
           if (hasMoreModels && err.code !== 'PAYLOAD_TOO_LARGE') break;
           if (err.retryable && attempt < 2) {
             await sleep(RETRY_DELAYS_MS[attempt]);
             continue;
           }
-          throw err;
+          throw primaryError || err;
         }
 
         const netErr = new AiError(
@@ -370,118 +343,32 @@ async function callGroq({
           'NETWORK_ERROR',
           true
         );
-        lastError = netErr;
+        if (mIdx === 0 && !primaryError) primaryError = netErr;
         if (attempt < 2) {
           await sleep(RETRY_DELAYS_MS[attempt]);
           continue;
         }
-        throw netErr;
+        throw primaryError || netErr;
       }
     }
   }
 
-  throw lastError || new AiError('Permintaan ke Groq AI gagal diselesaikan.', 'UNKNOWN_ERROR', true);
+  throw primaryError || new AiError('Permintaan ke Groq AI gagal diselesaikan.', 'UNKNOWN_ERROR', true);
 }
 
-/* ==========================================================================
-   HYBRID VISION TRANSCRIPTION (PDF SCAN & FOTO RUMUS, MAX 4 IMAGES / REQ)
-   ========================================================================== */
-async function ensureDocumentTextReady(doc, onProgress = null, persistStore = null) {
+function getDocumentTextForAi(doc) {
   if (!doc) return '';
-
-  let existingText = String(doc.extractedText || '').trim();
-  const needsVision = Boolean(doc.needsVisionExtraction) || (doc.fileType === 'image' && existingText.length < 40);
-
-  if (!needsVision && existingText.length >= 40) {
-    return existingText;
+  const text = String(doc.extractedText || '').trim();
+  if (doc.fileType === 'image' && text.startsWith('[Gambar terunggah:')) {
+    return `Nama berkas gambar: ${doc.fileName || doc.title}. Catatan: gambar diunggah sebagai materi belajar, jelaskan secara edukatif sesuai konteks nama berkas atau beri tahu pengguna bila perlu mengetikkan isi soal/teks pada gambar.`;
   }
-
-  // Siapkan gambar JPEG terkompresi dari mediaImages atau dari fileBlob lokal
-  let images = Array.isArray(doc.mediaImages) ? [...doc.mediaImages] : [];
-
-  if (!images.length && doc.fileBlob instanceof Blob) {
-    if (doc.fileType === 'image') {
-      const comp = await compressImageBlobToJpeg(doc.fileBlob, 1400, 0.82);
-      images = [{ pageNumber: 1, label: 'Gambar', mimeType: comp.mimeType, base64: comp.base64 }];
-    } else if (doc.fileType === 'pdf') {
-      if (onProgress) onProgress('Merender halaman PDF scan menjadi gambar jernih...');
-      images = await renderPdfPagesToJpeg(doc.fileBlob, {
-        maxPages: 16,
-        maxWidth: 1400,
-        quality: 0.8
-      });
-    }
-  }
-
-  if (!images.length) {
-    return existingText;
-  }
-
-  const transcribedChunks = [];
-  const totalBatches = Math.ceil(images.length / VISION_BATCH_SIZE);
-
-  for (let b = 0; b < totalBatches; b += 1) {
-    const batch = images.slice(b * VISION_BATCH_SIZE, (b + 1) * VISION_BATCH_SIZE);
-    const labels = batch.map((img) => img.label || `Hal. ${img.pageNumber || b + 1}`).join(', ');
-
-    if (onProgress) {
-      onProgress(`Membaca teks & rumus visual (${labels}) dengan Groq Vision (${b + 1}/${totalBatches})...`);
-    }
-
-    const userContent = [
-      {
-        type: 'text',
-        text: `Transkripsikan secara lengkap, akurat, dan terstruktur seluruh teks, judul, tabel, diagram, rumus matematika/fisika (dalam LaTeX $...$ dan $$...$$), serta reaksi kimia (dalam $\\ce{...}$) dari gambar berikut (${labels}). Awali setiap bagian halaman dengan penanda persis seperti [Hal. 1] atau [Gambar]. Jangan mengarang isi yang tidak tertulis pada gambar.`
-      },
-      ...batch.map((img) => ({
-        type: 'image_url',
-        image_url: { url: `data:${img.mimeType || 'image/jpeg'};base64,${img.base64}` }
-      }))
-    ];
-
-    const res = await callGroq({
-      systemInstruction: `Anda adalah pembaca OCR akademis sains & matematika presisi tinggi.\n${SCIENCE_FORMAT_RULES}`,
-      messages: [{ role: 'user', content: userContent }],
-      isVision: true,
-      expectJson: false,
-      temperature: 0.1,
-      maxTokens: 3200,
-      onStatus: onProgress
-    });
-
-    if (res.text) {
-      transcribedChunks.push(res.text);
-    }
-  }
-
-  const combinedVisionText = transcribedChunks.join('\n\n').trim();
-  if (combinedVisionText) {
-    existingText = existingText
-      ? `${existingText}\n\n${combinedVisionText}`
-      : combinedVisionText;
-    doc.extractedText = existingText;
-    doc.needsVisionExtraction = false;
-
-    if (persistStore && doc.id) {
-      try {
-        await putItem(persistStore, doc);
-      } catch {
-        // Abaikan jika gagal menyimpan cache teks sementara
-      }
-    }
-  }
-
-  return existingText;
+  return text;
 }
 
-/* ==========================================================================
-   SMART CHUNKING HELPER (PREVENTS 413 / CONTEXT LENGTH EXCEEDED)
-   ========================================================================== */
 function smartTrimText(text, maxChars = 16000) {
   const clean = String(text || '').trim();
   if (clean.length <= maxChars) return clean;
 
-  // Pertahankan bagian awal (70%) dan bagian akhir (30%) agar kesimpulan/halaman akhir tetap terbaca
   const headChars = Math.floor(maxChars * 0.72);
   const tailChars = Math.floor(maxChars * 0.25);
   return `${clean.slice(0, headChars)}\n\n[... sebagian teks tengah dipersingkat agar sesuai batas kapasitas model ...]\n\n${clean.slice(-tailChars)}`;
@@ -522,7 +409,6 @@ export async function testApiConnection(overridePersonalKey = '', overrideModel 
     systemInstruction: 'Balas sangat singkat.',
     messages: [{ role: 'user', content: 'Balas hanya dengan kata: OK' }],
     expectJson: false,
-    isVision: false,
     temperature: 0,
     maxTokens: 16
   });
@@ -535,7 +421,7 @@ export async function testApiConnection(overridePersonalKey = '', overrideModel 
 }
 
 /* ==========================================================================
-   2. STRUCTURED SUMMARY GENERATOR (WITH CITATIONS & SMART CHUNKING)
+   2. STRUCTURED SUMMARY GENERATOR
    ========================================================================== */
 function normalizeSummaryResult(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
@@ -568,10 +454,10 @@ function normalizeSummaryResult(raw) {
 }
 
 export async function generateDocumentSummary(doc, onProgress = null) {
-  const fullText = await ensureDocumentTextReady(doc, onProgress, 'documents');
+  const fullText = getDocumentTextForAi(doc);
   if (!fullText) {
     throw new AiError(
-      'Tidak ada teks maupun gambar terbaca dari dokumen ini. Pastikan berkas tidak rusak atau terkunci password.',
+      'Tidak ada teks terbaca dari dokumen ini. Jika ini PDF hasil scan gambar, coba salin teksnya atau gunakan PDF berbasis teks.',
       'EMPTY_DOCUMENT',
       false
     );
@@ -589,7 +475,7 @@ Analisis dokumen belajar "${doc.title}" secara menyeluruh dan hasilkan rangkuman
 Instruksi spesifik:
 - executiveSummary: ringkasan padat 1 sampai 2 paragraf yang mencakup inti seluruh dokumen beserta sitasinya.
 - subtopics: daftar 3 sampai 8 nama sub-bab/topik spesifik yang dibahas di dokumen (selaras dengan judul pada keyConcepts agar mudah dinavigasi).
-- keyConcepts: 4 sampai 10 konsep utama beserta penjelasan runtut dan sitasi tepat (misalnya "[Hal. 3]", "[Slide 5]", "[Bagian 2]", atau "[Gambar]").
+- keyConcepts: 4 sampai 10 konsep utama beserta penjelasan runtut dan sitasi tepat (misalnya "[Hal. 3]", "[Slide 5]", atau "[Bagian 2]").
 - formulas: daftar seluruh rumus matematika, fisika, reaksi kimia, definisi formal, atau algoritma penting yang muncul. Jika materi non-eksakta, isi dengan definisi atau aturan kunci penting. Tulis rumus dengan LaTeX ($...$ / $$...$$) dan kimia dengan $\\ce{...}$.
 - pitfalls: 3 sampai 5 poin rawan salah yang sering mengecoh pelajar saat ujian pada materi ini beserta koreksinya dan sitasi.
 
@@ -607,7 +493,6 @@ WAJIB kembalikan objek JSON dengan struktur persis berikut:
     systemInstruction: `Anda adalah asisten studi akademis tingkat lanjut yang menyusun rangkuman akurat tanpa halusinasi.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
     messages: [{ role: 'user', content: promptText }],
     expectJson: true,
-    isVision: false,
     temperature: 0.25,
     maxTokens: 4096,
     onStatus: onProgress
@@ -617,7 +502,7 @@ WAJIB kembalikan objek JSON dengan struktur persis berikut:
 }
 
 /* ==========================================================================
-   3. QUIZ & EXAM QUESTION GENERATOR (KISI-KISI & PINNED NOTE AWARE)
+   3. QUIZ & EXAM QUESTION GENERATOR
    ========================================================================== */
 function normalizeMcqAnswer(options, rawAnswer) {
   const ans = String(rawAnswer || '').trim();
@@ -714,7 +599,7 @@ export async function generateQuizQuestions(docs, config = {}) {
   const perDocChars = docList.length > 0 ? Math.max(2200, Math.floor(remainingBudget / docList.length)) : 0;
 
   for (const doc of docList) {
-    const readyText = await ensureDocumentTextReady(doc, null, null);
+    const readyText = getDocumentTextForAi(doc);
     const compactSummary = buildCompactSummaryContext(doc);
     textBlocks.push(
       `=== SUMBER DOKUMEN: ${doc.title || doc.fileName} ===\n${compactSummary}\n${smartTrimText(readyText, perDocChars)}`
@@ -766,7 +651,6 @@ WAJIB kembalikan objek JSON dengan format:
     systemInstruction: `Anda adalah pembuat soal ujian profesional dengan ketelitian matematis dan ilmiah tinggi.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
     messages: [{ role: 'user', content: promptText }],
     expectJson: true,
-    isVision: false,
     temperature: 0.35,
     maxTokens: 6000
   });
@@ -804,7 +688,6 @@ WAJIB kembalikan objek JSON persis:
     systemInstruction: `Anda adalah penilai esai akademis yang teliti terhadap konsep, satuan, dan langkah matematis.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
     messages: [{ role: 'user', content: prompt }],
     expectJson: true,
-    isVision: false,
     temperature: 0.15,
     maxTokens: 1200
   });
@@ -823,7 +706,7 @@ WAJIB kembalikan objek JSON persis:
    5. FLASHCARDS EXTRACTOR
    ========================================================================== */
 export async function generateFlashcards(doc, existingFronts = []) {
-  const readyText = await ensureDocumentTextReady(doc, null, 'documents');
+  const readyText = getDocumentTextForAi(doc);
   const compactSummary = buildCompactSummaryContext(doc);
 
   const avoidText = existingFronts.length
@@ -854,7 +737,6 @@ WAJIB kembalikan objek JSON persis:
     systemInstruction: `Anda merancang kartu Spaced Repetition (Active Recall) yang ringkas dan akurat.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
     messages: [{ role: 'user', content: promptText }],
     expectJson: true,
-    isVision: false,
     temperature: 0.35,
     maxTokens: 3200
   });
@@ -871,7 +753,7 @@ WAJIB kembalikan objek JSON persis:
 }
 
 /* ==========================================================================
-   6. AI TUTOR CHATBOX (DIRECT / SOCRATIC / FEYNMAN + VISION + PINNED NOTE)
+   6. AI TUTOR CHATBOX (DIRECT / SOCRATIC / FEYNMAN + PINNED NOTE)
    ========================================================================== */
 function getTutorSystemPrompt(mode, doc, pinnedNote = '', examPackContext = '') {
   const modeInstructions = {
@@ -922,14 +804,18 @@ export async function sendTutorMessage({
   pinnedNote = '',
   examPackContext = ''
 }) {
+  const imageNote = attachedImage?.name
+    ? `\n[Pengguna melampirkan gambar "${attachedImage.name}". Jika pertanyaan bergantung pada isi gambar, beri tahu pengguna bahwa gambar dilampirkan dan minta mereka menuliskan teks atau angka pada gambar bila belum terlihat pada konteks teks.]`
+    : '';
+
   const finalPrompt = quotedText
-    ? `[Kutipan yang diblok pengguna dari rangkuman:\n"${quotedText}"]\n\nPertanyaan pengguna: ${userMessage}`
-    : userMessage;
+    ? `[Kutipan yang diblok pengguna dari rangkuman:\n"${quotedText}"]\n\nPertanyaan pengguna: ${userMessage}${imageNote}`
+    : `${userMessage}${imageNote}`;
 
   const messages = [];
 
   if (doc && !examPackContext) {
-    const readyText = String(doc.extractedText || '').trim();
+    const readyText = getDocumentTextForAi(doc);
     if (readyText) {
       messages.push({
         role: 'user',
@@ -951,27 +837,12 @@ export async function sendTutorMessage({
     messages.push({ role, content: textBody });
   }
 
-  const hasImage = Boolean(attachedImage && attachedImage.base64 && attachedImage.mimeType);
-  if (hasImage) {
-    messages.push({
-      role: 'user',
-      content: [
-        { type: 'text', text: finalPrompt },
-        {
-          type: 'image_url',
-          image_url: { url: `data:${attachedImage.mimeType};base64,${attachedImage.base64}` }
-        }
-      ]
-    });
-  } else {
-    messages.push({ role: 'user', content: finalPrompt });
-  }
+  messages.push({ role: 'user', content: finalPrompt });
 
   const res = await callGroq({
     systemInstruction: getTutorSystemPrompt(mode, doc, pinnedNote, examPackContext),
     messages,
     expectJson: false,
-    isVision: hasImage,
     temperature: mode === 'feynman' ? 0.3 : 0.45,
     maxTokens: 2500
   });
@@ -980,14 +851,12 @@ export async function sendTutorMessage({
 }
 
 /* ==========================================================================
-   7. EXAM PREP 3-STAGE SEPARATE SCANNING PIPELINE (GROQ HYBRID)
+   7. EXAM PREP 3-STAGE SEPARATE SCANNING PIPELINE
    ========================================================================== */
-
-// STAGE 1: Extract Structured Kisi-Kisi Indicators from 1 File
 export async function extractKisiKisiStructure(kisiFileDoc, onProgress = null) {
-  const readyText = await ensureDocumentTextReady(kisiFileDoc, onProgress, null);
+  const readyText = getDocumentTextForAi(kisiFileDoc);
   if (!readyText) {
-    throw new AiError('Isi file kisi-kisi tidak dapat dibaca. Coba unggah PDF/Word/foto yang lebih jelas.', 'EMPTY_KISI', false);
+    throw new AiError('Isi file kisi-kisi tidak dapat dibaca. Coba unggah PDF teks, Word, atau teks.', 'EMPTY_KISI', false);
   }
 
   const promptText = `
@@ -1024,7 +893,6 @@ WAJIB kembalikan objek JSON persis:
     systemInstruction: `Anda adalah ekstraktor dokumen kisi-kisi ujian yang sangat presisi dan jujur.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
     messages: [{ role: 'user', content: promptText }],
     expectJson: true,
-    isVision: false,
     temperature: 0.15,
     maxTokens: 4500,
     onStatus: onProgress
@@ -1050,8 +918,7 @@ WAJIB kembalikan objek JSON persis:
     .filter((ind) => ind.indikator.length > 0);
 }
 
-// STAGE 2: Separate Deep Scan of ONE Source File Against All Indicators (Smart Chunking)
-function splitTextIntoChunks(text, chunkSize = 14000) {
+function splitTextIntoChunks(text, chunkSize = 13500) {
   const clean = String(text || '').trim();
   if (!clean) return [];
   if (clean.length <= chunkSize) return [clean];
@@ -1074,7 +941,7 @@ function splitTextIntoChunks(text, chunkSize = 14000) {
 
 export async function scanSingleSourceAgainstIndicators(sourceDoc, indicators, onProgress = null) {
   const safeFileName = sourceDoc.fileName || sourceDoc.title || 'Dokumen';
-  const readyText = await ensureDocumentTextReady(sourceDoc, onProgress, 'examSources');
+  const readyText = getDocumentTextForAi(sourceDoc);
   if (!readyText) return [];
 
   const compactIndicators = indicators.map((ind) => ({
@@ -1124,7 +991,6 @@ WAJIB kembalikan objek JSON persis:
       systemInstruction: `Anda adalah pemindai ekstraksi materi ujian yang jujur dan ketat terhadap sumber dokumen.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
       messages: [{ role: 'user', content: promptText }],
       expectJson: true,
-      isVision: false,
       temperature: 0.15,
       maxTokens: 4200,
       onStatus: onProgress
@@ -1169,7 +1035,6 @@ WAJIB kembalikan objek JSON persis:
   return Array.from(mergedByIndicator.values());
 }
 
-// STAGE 3: Synthesize Unified Cross-Document Summary per Indicator & Gap Check
 function buildDeterministicFallbackSummary(findings) {
   if (!findings || findings.length === 0) return '';
   return findings
@@ -1250,7 +1115,7 @@ ${JSON.stringify(batchPayload)}
 
 Aturan wajib:
 1. Pertahankan seluruh rumus matematika/fisika ($...$ atau $$...$$), reaksi kimia ($\\ce{...}$), dan blok kode bila ada.
-2. Wajib pertahankan badge sitasi lintas dokumen pada setiap poin penting, misalnya [Bab 2 VOC.pdf • Hal. 4] atau [Catatan Kelas.jpg].
+2. Wajib pertahankan badge sitasi lintas dokumen pada setiap poin penting, misalnya [Bab 2 VOC.pdf • Hal. 4] atau [Catatan Kelas.md].
 3. Tentukan "coverageStatus":
    - "covered" jika materi sudah memadai untuk menjawab indikator kisi-kisi tersebut.
    - "partial" jika materi yang ditemukan masih sepotong atau kurang lengkap terhadap tuntutan indikator.
@@ -1273,7 +1138,6 @@ WAJIB kembalikan objek JSON persis:
         systemInstruction: `Anda menyintesis catatan ujian lintas dokumen secara presisi tanpa menambah fakta luar.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
         messages: [{ role: 'user', content: promptText }],
         expectJson: true,
-        isVision: false,
         temperature: 0.2,
         maxTokens: 4200,
         onStatus: onProgress
@@ -1291,7 +1155,7 @@ WAJIB kembalikan objek JSON persis:
         }
       });
     } catch {
-      // Fallback aman: tetap pertahankan rangkuman terstruktur hasil pemindaian per file
+      // Tetap gunakan rangkuman terstruktur hasil pemindaian per file
     }
   }
 
