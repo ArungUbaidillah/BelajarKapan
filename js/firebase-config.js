@@ -19,12 +19,12 @@ export const FIREBASE_SDK_VERSION = '11.6.0';
  * dari Firebase Console > Project Settings > Your apps > Web app.
  */
 export const firebaseConfig = {
-  apiKey: 'GANTI_DENGAN_FIREBASE_API_KEY',
-  authDomain: 'GANTI_DENGAN_PROJECT_ID.firebaseapp.com',
-  projectId: 'GANTI_DENGAN_PROJECT_ID',
-  storageBucket: 'GANTI_DENGAN_PROJECT_ID.firebasestorage.app',
-  messagingSenderId: 'GANTI_DENGAN_MESSAGING_SENDER_ID',
-  appId: 'GANTI_DENGAN_APP_ID'
+  apiKey: 'AIzaSyATeyNQgqshGy9_55zBOuhAx4RPZW_L0BE',
+  authDomain: 'belajar-kapan.firebaseapp.com',
+  projectId: 'belajar-kapan',
+  storageBucket: 'belajar-kapan.firebasestorage.app',
+  messagingSenderId: '685990858803',
+  appId: '1:685990858803:web:602afd41bdd4d1844d9346'
 };
 
 export function isFirebaseConfigured() {
