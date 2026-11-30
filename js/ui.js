@@ -2,7 +2,7 @@
    BELAJAR KAPAN: APPLE iOS LIQUID GLASS UI ENGINE
    - Sliding Convex Glass Lens Indicator (Top Nav, Sidebar Mode, Chat Mode)
    - RAF-Throttled Specular Border Spotlight (Desktop Fine Pointer Only)
-   - 700ms Academic Text Scramble (Height-Locked Anti-Jump)
+   - Cycling 700ms Academic Text Scramble (Height-Locked Anti-Jump)
    - Visibility Auto-Pause, Exam Mode Atmosphere Dimming & Idle Header Guard
    - Modals, Accessible Confirmation Dialog, Toasts & Reusable State Cards
    ========================================================================== */
@@ -12,6 +12,8 @@ import { escapeHtml } from './renderer.js';
 let confirmResolver = null;
 let lastFocusedElement = null;
 let lifecycleObserversBound = false;
+let heroScrambleIntervalId = null;
+let heroScrambleRafId = 0;
 
 const SPOTLIGHT_SELECTOR = [
   '.glass-spotlight',
@@ -194,50 +196,112 @@ export function initSpotlightEffects() {
 }
 
 /* ==========================================================================
-   ACADEMIC TEXT SCRAMBLE (700MS, HEIGHT-LOCKED ANTI-JUMP)
+   CYCLING ACADEMIC TEXT SCRAMBLE (700MS, HEIGHT-LOCKED ANTI-JUMP)
    ========================================================================== */
-export function scrambleHeroText(el, finalText) {
-  if (!el || !finalText) return;
-  const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (reduced || document.body.classList.contains('static-ambient')) {
-    el.textContent = finalText;
-    return;
+export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
+  if (heroScrambleIntervalId) {
+    window.clearInterval(heroScrambleIntervalId);
+    heroScrambleIntervalId = null;
+  }
+  if (heroScrambleRafId) {
+    window.cancelAnimationFrame(heroScrambleRafId);
+    heroScrambleRafId = 0;
   }
 
-  // Lock height before scrambling to prevent layout shift
-  el.textContent = finalText;
-  const lockedHeight = el.getBoundingClientRect().height;
-  if (lockedHeight > 0) {
-    el.style.minHeight = `${lockedHeight}px`;
+  const phrases = (Array.isArray(textOrList) ? textOrList : [textOrList])
+    .map((t) => String(t || '').trim())
+    .filter(Boolean);
+
+  if (!el || !phrases.length) return;
+
+  const isMotionDisabled = () =>
+    (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
+    document.body.classList.contains('static-ambient') ||
+    document.body.classList.contains('exam-mode-active');
+
+  // Kunci min-height berdasarkan kalimat tertinggi agar layout tidak melompat
+  let maxHeight = 0;
+  phrases.forEach((phrase) => {
+    el.textContent = phrase;
+    maxHeight = Math.max(maxHeight, el.getBoundingClientRect().height);
+  });
+  if (maxHeight > 0) {
+    el.style.minHeight = `${maxHeight}px`;
   }
+  el.textContent = phrases[0];
 
   const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
   const durationMs = 700;
-  const startTime = performance.now();
+  let currentIndex = 0;
 
-  function step(now) {
-    const progress = Math.min(1, (now - startTime) / durationMs);
-    const revealed = Math.floor(progress * finalText.length);
-    let output = '';
-
-    for (let i = 0; i < finalText.length; i += 1) {
-      const ch = finalText[i];
-      if (ch === ' ' || i < revealed) {
-        output += ch;
-      } else {
-        output += chars[Math.floor(Math.random() * chars.length)];
+  const runScrambleTo = (targetText) => {
+    if (!el.isConnected) {
+      if (heroScrambleIntervalId) {
+        window.clearInterval(heroScrambleIntervalId);
+        heroScrambleIntervalId = null;
       }
+      return;
     }
 
-    el.textContent = output;
-    if (progress < 1) {
-      window.requestAnimationFrame(step);
-    } else {
-      el.textContent = finalText;
+    if (document.hidden) return;
+
+    if (isMotionDisabled()) {
+      el.textContent = targetText;
+      return;
     }
+
+    if (heroScrambleRafId) {
+      window.cancelAnimationFrame(heroScrambleRafId);
+    }
+
+    const fromLength = el.textContent.length || targetText.length;
+    const startTime = performance.now();
+
+    const step = (now) => {
+      if (!el.isConnected) return;
+      const progress = Math.min(1, (now - startTime) / durationMs);
+      const currentLength = Math.round(fromLength + (targetText.length - fromLength) * progress);
+      const revealed = Math.floor(progress * targetText.length);
+      let output = '';
+
+      for (let i = 0; i < currentLength; i += 1) {
+        if (i < revealed) {
+          output += targetText[i];
+        } else if (targetText[i] === ' ') {
+          output += ' ';
+        } else {
+          output += chars[Math.floor(Math.random() * chars.length)];
+        }
+      }
+
+      el.textContent = output;
+      if (progress < 1) {
+        heroScrambleRafId = window.requestAnimationFrame(step);
+      } else {
+        heroScrambleRafId = 0;
+        el.textContent = targetText;
+      }
+    };
+
+    heroScrambleRafId = window.requestAnimationFrame(step);
+  };
+
+  // Scramble awal saat halaman dibuka
+  runScrambleTo(phrases[0]);
+
+  if (repeatIntervalMs > 0) {
+    heroScrambleIntervalId = window.setInterval(() => {
+      if (!el.isConnected) {
+        window.clearInterval(heroScrambleIntervalId);
+        heroScrambleIntervalId = null;
+        return;
+      }
+      if (document.hidden || isMotionDisabled()) return;
+
+      currentIndex = (currentIndex + 1) % phrases.length;
+      runScrambleTo(phrases[currentIndex]);
+    }, repeatIntervalMs);
   }
-
-  window.requestAnimationFrame(step);
 }
 
 /* ==========================================================================
