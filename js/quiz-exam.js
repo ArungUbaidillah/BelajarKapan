@@ -2,8 +2,8 @@
    BELAJAR KAPAN: QUIZ, EXAM SIMULATOR & MISTAKE VAULT CONTROLLER
    - Practice Mode & Timed Exam Simulation (Chat Lock + Ambient Dim)
    - Automatic Active Kisi-Kisi Benchmark Toggle & Pinned Note Injection
-   - Focused Topic Drill (from Chip Topik) & Focused Indicator Drill (from Peta Kisi-Kisi)
-   - Subtopic / Indicator Breakdown Accuracy & Mistake Vault with Exam Pack Filter
+   - Focused Topic Drill (Chip Topik) & Focused Indicator Drill (Peta Kisi-Kisi)
+   - Subtopic / Indicator Breakdown Accuracy & Cloud Mistake Vault
    ========================================================================== */
 
 import { generateId, putItem, deleteItem } from './db.js';
@@ -32,7 +32,7 @@ export function createQuizExamController(deps) {
   const mistakeStatusFilter = document.getElementById('mistakeStatusFilter');
   const btnStartMistakeDrill = document.getElementById('btnStartMistakeDrill');
 
-  let submode = 'practice'; // 'practice' | 'exam'
+  let submode = 'practice';
   let useKisiBenchmark = true;
   let session = null;
   let timerIntervalId = null;
@@ -47,6 +47,7 @@ export function createQuizExamController(deps) {
 
   function syncExamLockState(locked) {
     document.documentElement.setAttribute('data-exam-active', locked ? 'true' : 'false');
+    document.body.classList.toggle('exam-mode-active', locked);
     deps.onExamLockChange?.(locked);
   }
 
@@ -55,6 +56,15 @@ export function createQuizExamController(deps) {
       window.clearInterval(timerIntervalId);
       timerIntervalId = null;
     }
+  }
+
+  function resetSession() {
+    stopTimer();
+    syncExamLockState(false);
+    session = null;
+    mSubjectFilter = 'all';
+    mExamPackFilter = 'all';
+    mStatusFilter = 'unmastered';
   }
 
   function formatTimer(seconds) {
@@ -218,7 +228,6 @@ export function createQuizExamController(deps) {
       return;
     }
 
-    // MODE BELAJAR CONFIG
     if (!allDocs.length) {
       quizContainer.innerHTML = renderStateCard({
         icon: 'quiz',
@@ -407,7 +416,7 @@ export function createQuizExamController(deps) {
       quizContainer.innerHTML = renderStateCard({
         icon: 'error_outline',
         title: 'Gagal Menyusun Soal',
-        desc: err.message || 'Terjadi kendala saat menghubungi AI.',
+        desc: err.message || 'Terjadi kendala saat menghubungi AI Groq.',
         isError: true,
         actionsHtml: `<button type="button" class="btn btn-primary btn-pill" data-quiz-action="reset-config">Kembali ke Konfigurasi</button>`
       });
@@ -723,7 +732,7 @@ export function createQuizExamController(deps) {
       return {
         isCorrect: simpleMatch,
         score: simpleMatch ? 75 : 40,
-        feedback: 'Penilaian otomatis esai dialihkan ke pencocokan referensi lokal karena koneksi AI sibuk.',
+        feedback: 'Penilaian otomatis esai dialihkan ke pencocokan referensi lokal karena antrean AI sibuk.',
         mistakeAnalysis: q.explanation || q.correctAnswer
       };
     }
@@ -824,7 +833,6 @@ export function createQuizExamController(deps) {
       session.questions.reduce((acc, q) => acc + (session.evaluations[q.id]?.score || 0), 0) / Math.max(1, total)
     );
 
-    // Breakdown per Indicator Number (if kisi-kisi) or Topic
     const groupMap = new Map();
     session.questions.forEach((q) => {
       const label = q.indicatorNumber
@@ -1249,7 +1257,6 @@ export function createQuizExamController(deps) {
       }
     });
 
-    // Mistake Vault Controls
     mistakeSubjectFilter?.addEventListener('change', () => {
       mSubjectFilter = mistakeSubjectFilter.value || 'all';
       renderMistakesView();
@@ -1307,6 +1314,7 @@ export function createQuizExamController(deps) {
     startTopicDrill,
     startIndicatorDrill,
     isExamRunning,
-    syncSubmodeUI
+    syncSubmodeUI,
+    resetSession
   };
 }
