@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis AI untuk rangkuman bersitasi, persiapan ujian berbasis kisi-kisi multi-dokumen, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
+  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis AI dengan sinkronisasi Cloud Firestore, rangkuman bersitasi, persiapan ujian berbasis kisi-kisi multi-dokumen, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
   <meta name="theme-color" content="#060D13">
-  <title>Belajar Kapan</title>
+  <title>Belajar Kapan | Ruang Kerja Belajar AI</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -42,7 +42,100 @@
 
   <a href="#mainContent" class="skip-link">Lewati ke konten utama</a>
 
-  <div class="app-shell" id="appShell">
+  <!-- AUTH GLASS GATE (SMOKED APPLE LIQUID GLASS OVER 5-ORB CORAL AURORA) -->
+  <section class="auth-gate" id="authGate" aria-label="Gerbang Masuk Akun Belajar Kapan">
+    <!-- Loading State While Firebase Checks Auth Session -->
+    <div class="auth-glass-card frosted-surface glass-spotlight auth-loading-card" id="authBootCard">
+      <div class="loading-spinner" role="status" aria-label="Memeriksa sesi akun"></div>
+      <h1 class="auth-brand-title">Belajar Kapan</h1>
+      <p class="auth-subtitle">Memeriksa sesi akun dan menyiapkan ruang belajar Anda...</p>
+    </div>
+
+    <!-- Login / Sign Up Card (Username + Password Only, No Email UI) -->
+    <div class="auth-glass-card frosted-surface glass-spotlight" id="authCard" hidden>
+      <div class="auth-header">
+        <div class="auth-top-row">
+          <h1 class="auth-brand-title">Belajar Kapan</h1>
+          <button type="button" class="icon-btn icon-btn-sm glass-icon-btn" id="btnToggleThemeAuth" aria-label="Ganti tema siang atau malam">
+            <span class="material-symbols-rounded" id="themeIconAuth" aria-hidden="true">light_mode</span>
+          </button>
+        </div>
+        <p class="auth-subtitle">Masuk untuk menyimpan progres belajar Anda secara permanen di semua perangkat.</p>
+      </div>
+
+      <div class="segmented-control segmented-two liquid-glass" id="authModeToggle" role="tablist" aria-label="Pilih masuk atau daftar akun">
+        <div class="segmented-indicator" id="authModeIndicator" aria-hidden="true"></div>
+        <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-auth-mode="login">Masuk</button>
+        <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-auth-mode="signup">Daftar Akun</button>
+      </div>
+
+      <form class="auth-form" id="authForm" novalidate>
+        <div class="auth-feedback" id="authFeedback" role="alert" aria-live="polite" hidden></div>
+
+        <div class="form-field">
+          <label for="authUsername" class="field-label">Username</label>
+          <input
+            type="text"
+            id="authUsername"
+            class="input-field"
+            placeholder="Contoh: arung.wisesa atau budi_11"
+            autocomplete="username"
+            autocapitalize="none"
+            spellcheck="false"
+            minlength="3"
+            maxlength="24"
+            required
+          >
+          <span class="auth-field-hint">3 sampai 24 karakter: huruf kecil, angka, titik (.), atau garis bawah (_).</span>
+        </div>
+
+        <div class="form-field">
+          <label for="authPassword" class="field-label">Kata Sandi</label>
+          <div class="input-with-action">
+            <input
+              type="password"
+              id="authPassword"
+              class="input-field"
+              placeholder="Minimal 6 karakter"
+              autocomplete="current-password"
+              minlength="6"
+              required
+            >
+            <button type="button" class="icon-btn" id="btnToggleAuthPassword" aria-label="Tampilkan atau sembunyikan kata sandi">
+              <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="form-field" id="authConfirmGroup" hidden>
+          <label for="authConfirmPassword" class="field-label">Ulangi Kata Sandi</label>
+          <div class="input-with-action">
+            <input
+              type="password"
+              id="authConfirmPassword"
+              class="input-field"
+              placeholder="Ketik ulang kata sandi"
+              autocomplete="new-password"
+              minlength="6"
+            >
+            <button type="button" class="icon-btn" id="btnToggleAuthConfirmPassword" aria-label="Tampilkan atau sembunyikan ulangi kata sandi">
+              <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
+            </button>
+          </div>
+        </div>
+
+        <button type="submit" class="btn btn-primary btn-pill btn-full auth-submit-btn" id="btnAuthSubmit">
+          <span class="btn-inline-spinner" id="authSubmitSpinner" aria-hidden="true" hidden></span>
+          <span id="authSubmitLabel">Masuk ke Ruang Belajar</span>
+        </button>
+
+        <p class="auth-footer-note">Simpan username dan kata sandi Anda dengan baik. Hubungi admin kelas jika lupa kata sandi.</p>
+      </form>
+    </div>
+  </section>
+
+  <!-- MAIN APPLICATION SHELL (SHOWN ONLY AFTER AUTHENTICATION) -->
+  <div class="app-shell" id="appShell" hidden>
     <div class="drawer-backdrop" id="sidebarBackdrop" hidden></div>
 
     <!-- TOP FLOATING SPATIAL BAR -->
@@ -51,7 +144,7 @@
         <button type="button" class="icon-btn glass-icon-btn sidebar-open-trigger" id="btnOpenSidebar" aria-label="Buka daftar materi" aria-controls="sidebar">
           <span class="material-symbols-rounded" aria-hidden="true">dock_to_right</span>
         </button>
-        <div class="workspace-identity" id="workspaceIdentity">
+        <div class="workspace-identity is-idle-brand" id="workspaceIdentity">
           <h1 class="workspace-title" id="workspaceTitle">Belajar Kapan</h1>
           <p class="workspace-subtitle" id="workspaceSubtitle">Belum ada dokumen dipilih</p>
         </div>
@@ -106,9 +199,9 @@
       <div class="topbar-right">
         <div class="top-actions-capsule liquid-glass glass-spotlight" role="group" aria-label="Aksi cepat ruang kerja">
           <button type="button" class="icon-btn capsule-btn" id="btnToggleTheme" aria-label="Ganti tema siang atau malam">
-            <span class="material-symbols-rounded" id="themeIconSidebar" aria-hidden="true">dark_mode</span>
+            <span class="material-symbols-rounded" id="themeIconSidebar" aria-hidden="true">light_mode</span>
           </button>
-          <button type="button" class="icon-btn capsule-btn" id="btnOpenSettings" aria-label="Buka pengaturan API, latar dinamis, dan cadangan data">
+          <button type="button" class="icon-btn capsule-btn" id="btnOpenSettings" aria-label="Buka pengaturan AI Groq, latar dinamis, dan cadangan data">
             <span class="material-symbols-rounded" aria-hidden="true">settings</span>
           </button>
           <span class="capsule-divider desktop-only" aria-hidden="true"></span>
@@ -122,7 +215,7 @@
 
     <!-- SPATIAL 3-WINDOW WORKSPACE BODY -->
     <div class="spatial-body">
-      <!-- LEFT FLOATING GLASS SIDEBAR (DUAL-MODE: BELAJAR vs PERSIAPAN UJIAN) -->
+      <!-- LEFT FLOATING GLASS SIDEBAR (DUAL-MODE + BERANDA + ACCOUNT PILL) -->
       <aside class="sidebar frosted-surface" id="sidebar" aria-label="Navigasi Materi dan Persiapan Ujian">
         <div class="sidebar-header">
           <a href="#summary" class="brand-wordmark" id="brandHomeLink" aria-label="Belajar Kapan Beranda">
@@ -153,7 +246,15 @@
           </div>
         </div>
 
-        <!-- SIDEBAR PANE A: MODE BELAJAR (STRUKTUR LAMA UTUH) -->
+        <!-- TOMBOL BERANDA BERSIH (SMOKED LIQUID GLASS, MIN 44PX) -->
+        <div class="sidebar-home-wrap">
+          <button type="button" class="sidebar-home-btn is-active" id="btnSidebarHome" aria-current="page">
+            <span class="material-symbols-rounded" aria-hidden="true">home</span>
+            <span>Beranda</span>
+          </button>
+        </div>
+
+        <!-- SIDEBAR PANE A: MODE BELAJAR -->
         <div class="sidebar-mode-pane" id="sidebarStudyPane">
           <div class="sidebar-primary-action">
             <button type="button" class="btn btn-primary btn-pill btn-full" id="btnOpenUpload">
@@ -228,12 +329,29 @@
             </section>
           </div>
         </div>
+
+        <!-- SIDEBAR FOOTER: USER ACCOUNT PILL & SYNC STATUS -->
+        <div class="sidebar-account-footer">
+          <div class="user-account-pill" id="userAccountPill">
+            <span class="user-avatar-circle" id="userAvatarInitial" aria-hidden="true">U</span>
+            <div class="user-account-meta">
+              <span class="user-account-handle" id="userAccountHandle">@pengguna</span>
+              <span class="user-sync-status" id="syncStatusText" role="status" aria-live="polite">
+                <span class="sync-status-dot is-saved" id="syncStatusDot" aria-hidden="true"></span>
+                <span id="syncStatusLabel">Tersimpan</span>
+              </span>
+            </div>
+            <button type="button" class="icon-btn icon-btn-sm user-logout-btn" id="btnLogout" aria-label="Keluar dari akun" title="Keluar dari akun">
+              <span class="material-symbols-rounded" aria-hidden="true">logout</span>
+            </button>
+          </div>
+        </div>
       </aside>
 
       <!-- CENTER SPATIAL GLASS STAGE -->
       <div class="workspace-column frosted-surface">
         <main class="workspace-main" id="mainContent" tabindex="-1">
-          <!-- VIEW 1: SUMMARY (MODE BELAJAR) -->
+          <!-- VIEW 1: SUMMARY / HOME (MODE BELAJAR) -->
           <section class="workspace-view is-active" id="view-summary" data-view-panel="summary" aria-label="Rangkuman Materi">
             <div class="view-toolbar" id="summaryToolbar" hidden>
               <div class="toolbar-group">
@@ -287,7 +405,7 @@
             <div class="reading-canvas font-serif" id="summaryContainer"></div>
           </section>
 
-          <!-- VIEW 2: QUIZ & EXAM SIMULATION (DIPAKAI DI BELAJAR & PERSIAPAN UJIAN) -->
+          <!-- VIEW 2: QUIZ & EXAM SIMULATION -->
           <section class="workspace-view" id="view-quiz" data-view-panel="quiz" aria-label="Latihan Soal dan Simulasi Ujian" hidden>
             <div class="view-subheader" id="quizModeHeader">
               <div class="segmented-control segmented-two liquid-glass" id="quizSubmodeToggle" role="tablist" aria-label="Pilih mode latihan atau simulasi ujian">
@@ -328,7 +446,7 @@
             <div class="flashcards-workspace" id="flashcardsContainer"></div>
           </section>
 
-          <!-- VIEW 4: MISTAKE VAULT (DIPAKAI DI BELAJAR & PERSIAPAN UJIAN) -->
+          <!-- VIEW 4: MISTAKE VAULT -->
           <section class="workspace-view" id="view-mistakes" data-view-panel="mistakes" aria-label="Bank Kesalahan" hidden>
             <div class="view-subheader wrap-subheader" id="mistakesHeader">
               <div class="subheader-info">
@@ -389,7 +507,7 @@
           <div class="chat-header-top">
             <div class="chat-title-wrap">
               <h2 class="chat-title">Tutor AI</h2>
-              <p class="chat-context-label" id="chatDocContext">Belum ada materi aktif</p>
+              <p class="chat-context-label" id="chatDocContext">Obrolan Umum (Belum ada dokumen)</p>
             </div>
             <div class="chat-header-actions">
               <button type="button" class="icon-btn icon-btn-sm" id="btnClearChatHistory" aria-label="Hapus riwayat chat aktif">
@@ -453,66 +571,66 @@
         </form>
       </aside>
     </div>
-  </div>
 
-  <!-- TIER 1 LIQUID GLASS (MOBILE < 900px): DYNAMIC FLOATING CAPSULE DOCK + TUTOR AI BUTTON -->
-  <div class="mobile-floating-bar mobile-only-flex" id="mobileFloatingBar">
-    <nav class="mobile-glass-dock liquid-glass" id="mobileNavDock" aria-label="Navigasi utama mobile">
-      <div class="dock-indicator mobile-dock-indicator" id="mobileDockIndicator" aria-hidden="true"></div>
+    <!-- TIER 1 LIQUID GLASS (MOBILE < 900px): DYNAMIC FLOATING CAPSULE DOCK + TUTOR AI BUTTON -->
+    <div class="mobile-floating-bar mobile-only-flex" id="mobileFloatingBar">
+      <nav class="mobile-glass-dock liquid-glass" id="mobileNavDock" aria-label="Navigasi utama mobile">
+        <div class="dock-indicator mobile-dock-indicator" id="mobileDockIndicator" aria-hidden="true"></div>
 
-      <!-- MODE: BELAJAR -->
-      <button type="button" class="mobile-dock-btn is-active" data-mode-group="study" data-view="summary" aria-current="page">
-        <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
-        <span>Rangkuman</span>
-      </button>
-      <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="quiz">
-        <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
-        <span>Latihan</span>
-      </button>
-      <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="flashcards">
-        <span class="dock-icon-wrap">
-          <span class="material-symbols-rounded" aria-hidden="true">style</span>
-          <span class="nav-badge nav-badge-dot" id="dueBadgeMobile" data-badge="due" hidden>0</span>
-        </span>
-        <span>Flashcard</span>
-      </button>
-      <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="mistakes">
-        <span class="dock-icon-wrap">
-          <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
-          <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeMobile" data-badge="mistakes" hidden>0</span>
-        </span>
-        <span>Salah</span>
-      </button>
+        <!-- MODE: BELAJAR -->
+        <button type="button" class="mobile-dock-btn is-active" data-mode-group="study" data-view="summary" aria-current="page">
+          <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
+          <span>Rangkuman</span>
+        </button>
+        <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="quiz">
+          <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
+          <span>Latihan</span>
+        </button>
+        <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="flashcards">
+          <span class="dock-icon-wrap">
+            <span class="material-symbols-rounded" aria-hidden="true">style</span>
+            <span class="nav-badge nav-badge-dot" id="dueBadgeMobile" data-badge="due" hidden>0</span>
+          </span>
+          <span>Flashcard</span>
+        </button>
+        <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="mistakes">
+          <span class="dock-icon-wrap">
+            <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
+            <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeMobile" data-badge="mistakes" hidden>0</span>
+          </span>
+          <span>Salah</span>
+        </button>
 
-      <!-- MODE: PERSIAPAN UJIAN -->
-      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="exam-map" hidden>
-        <span class="material-symbols-rounded" aria-hidden="true">fact_check</span>
-        <span>Kisi-Kisi</span>
-      </button>
-      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="exam-sources" hidden>
-        <span class="dock-icon-wrap">
-          <span class="material-symbols-rounded" aria-hidden="true">folder_special</span>
-          <span class="nav-badge nav-badge-warn nav-badge-dot" id="examGapBadgeMobile" data-badge="exam-gaps" hidden>0</span>
-        </span>
-        <span>Sumber</span>
-      </button>
-      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="quiz" data-force-submode="exam" hidden>
-        <span class="material-symbols-rounded" aria-hidden="true">timer</span>
-        <span>Ujian</span>
-      </button>
-      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="mistakes" hidden>
-        <span class="dock-icon-wrap">
-          <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
-          <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeExamMobile" data-badge="mistakes" hidden>0</span>
-        </span>
-        <span>Salah</span>
-      </button>
-    </nav>
+        <!-- MODE: PERSIAPAN UJIAN -->
+        <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="exam-map" hidden>
+          <span class="material-symbols-rounded" aria-hidden="true">fact_check</span>
+          <span>Kisi-Kisi</span>
+        </button>
+        <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="exam-sources" hidden>
+          <span class="dock-icon-wrap">
+            <span class="material-symbols-rounded" aria-hidden="true">folder_special</span>
+            <span class="nav-badge nav-badge-warn nav-badge-dot" id="examGapBadgeMobile" data-badge="exam-gaps" hidden>0</span>
+          </span>
+          <span>Sumber</span>
+        </button>
+        <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="quiz" data-force-submode="exam" hidden>
+          <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+          <span>Ujian</span>
+        </button>
+        <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="mistakes" hidden>
+          <span class="dock-icon-wrap">
+            <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
+            <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeExamMobile" data-badge="mistakes" hidden>0</span>
+          </span>
+          <span>Salah</span>
+        </button>
+      </nav>
 
-    <button type="button" class="mobile-chat-fab liquid-glass" id="btnOpenChatMobile" aria-label="Buka Tutor AI" aria-controls="chatPanel">
-      <span class="material-symbols-rounded" aria-hidden="true">forum</span>
-      <span class="mobile-chat-fab-label">Tutor</span>
-    </button>
+      <button type="button" class="mobile-chat-fab liquid-glass" id="btnOpenChatMobile" aria-label="Buka Tutor AI" aria-controls="chatPanel">
+        <span class="material-symbols-rounded" aria-hidden="true">forum</span>
+        <span class="mobile-chat-fab-label">Tutor</span>
+      </button>
+    </div>
   </div>
 
   <!-- TIER 1 LIQUID GLASS: FLOATING HIGHLIGHT-TO-ASK POPOVER PILL -->
@@ -546,14 +664,12 @@
         <div class="form-field">
           <label for="uploadFileInput" class="field-label">Berkas Materi (PDF, DOCX, PPTX, Gambar, TXT, MD)</label>
           <div class="dropzone glass-spotlight" id="uploadDropzone" tabindex="0" role="button" aria-label="Pilih atau seret berkas materi ke sini">
-            <span class="liquid-ripple-ring ring-1" aria-hidden="true"></span>
-            <span class="liquid-ripple-ring ring-2" aria-hidden="true"></span>
             <input type="file" id="uploadFileInput" accept=".pdf,.docx,.pptx,.png,.jpg,.jpeg,.webp,.txt,.md,.csv" hidden>
             <span class="dropzone-orb" aria-hidden="true">
               <span class="material-symbols-rounded dropzone-icon">cloud_upload</span>
             </span>
             <p class="dropzone-title">Seret berkas ke sini atau klik untuk memilih</p>
-            <p class="dropzone-hint">Mendukung PDF rumus sains/scan, Word, PowerPoint, foto soal (PNG/JPG), dan teks.</p>
+            <p class="dropzone-hint">Mendukung PDF teks dan scan rumus sains, Word, PowerPoint, foto soal (PNG/JPG), dan teks.</p>
           </div>
           <div class="selected-file-banner" id="uploadFileInfo" hidden>
             <span class="material-symbols-rounded" aria-hidden="true">description</span>
@@ -710,7 +826,7 @@
     </div>
   </div>
 
-  <!-- MODAL 6: SETTINGS (API KEY + MODEL + EYE COMFORT AMBIENT MOTION + BACKUP) -->
+  <!-- MODAL 6: SETTINGS (GROQ AI ENGINE + AMBIENT MOTION + CLOUD ACCOUNT & BACKUP) -->
   <div class="modal-overlay" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle" hidden>
     <div class="modal-card frosted-surface">
       <div class="modal-header">
@@ -721,37 +837,42 @@
       </div>
       <form id="settingsForm" class="modal-body">
         <div class="settings-block">
-          <h3 class="settings-block-title">Koneksi AI API (BYOK)</h3>
-          <p class="settings-helper">Kunci API hanya disimpan di peramban perangkat ini. Mendukung Groq Gratis (gsk_...), OpenRouter (sk-or-...), serta Google Gemini (AIza... / AQ.).</p>
+          <h3 class="settings-block-title">Mesin AI Kelas (Groq)</h3>
+          <div class="groq-status-banner" id="groqStatusBanner">
+            <span class="sync-status-dot is-saved" aria-hidden="true"></span>
+            <span id="groqStatusText">AI Kelas (Groq) Siap Digunakan</span>
+          </div>
 
           <div class="form-field">
-            <label for="apiKeyInput" class="field-label">API Key (Groq / OpenRouter / Gemini)</label>
+            <label for="apiKeyInput" class="field-label">Groq API Key Pribadi (Opsional: isi hanya jika ingin memakai kuota pribadi)</label>
             <div class="input-with-action">
-              <input type="password" id="apiKeyInput" class="input-field" placeholder="gsk_... / sk-or-... / AIza..." autocomplete="off">
-              <button type="button" class="icon-btn" id="btnToggleApiKeyVis" aria-label="Tampilkan atau sembunyikan API Key">
+              <input type="password" id="apiKeyInput" class="input-field" placeholder="gsk_... (Kosongkan untuk langsung pakai AI Kelas)" autocomplete="off">
+              <button type="button" class="icon-btn" id="btnToggleApiKeyVis" aria-label="Tampilkan atau sembunyikan Groq API Key">
                 <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
               </button>
             </div>
           </div>
 
-          <div class="form-field">
-            <label for="modelSelect" class="field-label">Model AI</label>
-            <select id="modelSelect" class="input-field">
-              <option value="gemini-2.5-flash">Otomatis / gemini-2.5-flash (Cepat, hemat kuota, default)</option>
-              <option value="gemini-2.5-pro">gemini-2.5-pro (Analisis rumus rumit &amp; dokumen panjang)</option>
-              <option value="custom">Model kustom...</option>
-            </select>
-          </div>
-
-          <div class="form-field" id="customModelGroup" hidden>
-            <label for="customModelInput" class="field-label">Nama Model Kustom</label>
-            <input type="text" id="customModelInput" class="input-field" placeholder="Contoh: llama-3.3-70b-versatile atau gemini-2.5-flash">
+          <div class="config-grid" style="margin: 4px 0 6px;">
+            <div class="form-field">
+              <label for="modelSelect" class="field-label">Model Teks Groq</label>
+              <select id="modelSelect" class="input-field">
+                <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (Default, Paling Akurat)</option>
+                <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Sangat Cepat)</option>
+              </select>
+            </div>
+            <div class="form-field">
+              <label for="visionModelSelect" class="field-label">Model Vision (Foto &amp; PDF Scan)</label>
+              <select id="visionModelSelect" class="input-field">
+                <option value="meta-llama/llama-4-scout-17b-16e-instruct">meta-llama/llama-4-scout-17b-16e-instruct</option>
+              </select>
+            </div>
           </div>
 
           <div class="api-test-row">
             <button type="button" class="btn btn-glass-accent btn-pill" id="btnTestApi">
               <span class="material-symbols-rounded" aria-hidden="true">network_check</span>
-              <span>Tes Koneksi API</span>
+              <span>Tes Koneksi AI Groq</span>
             </button>
             <button type="submit" class="btn btn-primary btn-pill" id="btnSaveSettings">Simpan Pengaturan</button>
           </div>
@@ -765,7 +886,7 @@
           <div class="setting-toggle-row">
             <div class="setting-toggle-copy">
               <span class="field-label" id="ambientMotionLabel">Animasi Latar Dinamis</span>
-              <span class="settings-helper" id="ambientMotionDesc">Aktif: gradasi aurora dan gelombang cair mengalir halus. Otomatis berhenti saat Simulasi Ujian.</span>
+              <span class="settings-helper" id="ambientMotionDesc">Aktif: gradasi aurora coral dan ocean teal mengalir halus. Otomatis berhenti saat Simulasi Ujian.</span>
             </div>
             <button type="button" class="ios-switch" id="btnToggleAmbientMotion" role="switch" aria-checked="true" aria-labelledby="ambientMotionLabel">
               <span class="ios-switch-thumb" aria-hidden="true"></span>
@@ -776,17 +897,21 @@
         <hr class="modal-divider">
 
         <div class="settings-block">
-          <h3 class="settings-block-title">Cadangan &amp; Sinkronisasi Portable</h3>
-          <p class="settings-helper">Ekspor seluruh mata pelajaran, rangkuman, paket kisi-kisi ujian, catatan pribadi, riwayat chat, Bank Kesalahan, dan jadwal Flashcards SM-2 ke satu berkas JSON.</p>
+          <h3 class="settings-block-title">Akun Cloud &amp; Cadangan Portable</h3>
+          <p class="settings-helper" id="settingsAccountSummary">Masuk sebagai @pengguna. Seluruh progres tersimpan otomatis ke Cloud Firestore.</p>
           <div class="backup-actions">
             <button type="button" class="btn btn-glass-subtle btn-pill" id="btnExportBackup">
               <span class="material-symbols-rounded" aria-hidden="true">download</span>
-              <span>Ekspor Data Belajar (.json)</span>
+              <span>Ekspor Backup (.json)</span>
             </button>
             <input type="file" id="importBackupInput" accept="application/json,.json" hidden>
             <button type="button" class="btn btn-glass-subtle btn-pill" id="btnImportBackup">
               <span class="material-symbols-rounded" aria-hidden="true">upload</span>
-              <span>Impor Data Belajar (.json)</span>
+              <span>Impor Backup (.json)</span>
+            </button>
+            <button type="button" class="btn btn-danger btn-pill" id="btnLogoutSettings">
+              <span class="material-symbols-rounded" aria-hidden="true">logout</span>
+              <span>Keluar Akun</span>
             </button>
           </div>
         </div>
