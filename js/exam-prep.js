@@ -1,9 +1,9 @@
 /* ==========================================================================
    BELAJAR KAPAN: EXAM PREPARATION & MULTI-DOCUMENT KISI-KISI CONTROLLER
-   - Paket Ujian Sidebar List + Mini Liquid Progress
+   - Cloud Firestore Persistence (examPackages + examSources per uid)
    - 3-Stage Separate Scanning Pipeline (Extract Kisi -> Scan Per File -> Synthesize + Gap Check)
    - Smart Per-File Caching & Individual Retry Anti-429
-   - Peta Kisi-Kisi (Tactile Liquid Checkbox, Expand/Collapse, Highlight-to-Ask, Focused Drill)
+   - Peta Kisi-Kisi (Apple Checkbox, Expand/Collapse, Highlight-to-Ask, Focused Drill)
    - Pinned Note Card (500ms Debounce Auto-Save + AI Context Injection)
    ========================================================================== */
 
@@ -33,7 +33,6 @@ export function createExamPrepController(deps) {
   const mapContainer = document.getElementById('examMapContainer');
   const sourcesContainer = document.getElementById('examSourcesContainer');
 
-  // Modals
   const packForm = document.getElementById('examPackForm');
   const packModalTitle = document.getElementById('examPackModalTitle');
   const packEditIdInput = document.getElementById('examPackEditId');
@@ -52,7 +51,7 @@ export function createExamPrepController(deps) {
 
   let subjectFilter = 'all';
   let activePackId = null;
-  let gapFilter = 'all'; // 'all' | 'covered' | 'partial' | 'missing'
+  let gapFilter = 'all';
   let expandedIndicatorIds = new Set();
   let pinnedNoteOpen = true;
   let pinnedNoteDebounceId = null;
@@ -66,6 +65,29 @@ export function createExamPrepController(deps) {
     percent: 0,
     error: ''
   };
+
+  function resetState() {
+    window.clearTimeout(pinnedNoteDebounceId);
+    pinnedNoteDebounceId = null;
+    subjectFilter = 'all';
+    activePackId = null;
+    gapFilter = 'all';
+    expandedIndicatorIds = new Set();
+    pinnedNoteOpen = true;
+    pipelineState = {
+      running: false,
+      stageLabel: '',
+      detailLabel: '',
+      currentIndex: 0,
+      totalCount: 0,
+      percent: 0,
+      error: ''
+    };
+  }
+
+  function clearActiveSelection() {
+    activePackId = null;
+  }
 
   function getPacks() {
     return deps.getExamPacks();
@@ -88,7 +110,9 @@ export function createExamPrepController(deps) {
   }
 
   function getActivePackForSubject(subjectId) {
-    const packs = getPacks().filter((p) => p.subjectId === subjectId && Array.isArray(p.indicators) && p.indicators.length > 0);
+    const packs = getPacks().filter(
+      (p) => p.subjectId === subjectId && Array.isArray(p.indicators) && p.indicators.length > 0
+    );
     if (!packs.length) return null;
     const active = packs.find((p) => p.id === activePackId);
     if (active) return active;
@@ -140,7 +164,7 @@ export function createExamPrepController(deps) {
   }
 
   /* ========================================================================
-     SIDEBAR RENDERING (EXAM PACKS + MINI LIQUID FILL PROGRESS)
+     SIDEBAR RENDERING (EXAM PACKS + MINIMALIST APPLE PROGRESS BAR)
      ======================================================================== */
   function renderSidebar() {
     if (sidebarFilterEl) {
@@ -203,7 +227,7 @@ export function createExamPrepController(deps) {
   }
 
   /* ========================================================================
-     VIEW 5: PETA KISI-KISI (LIQUID FILL READINESS, PINNED NOTE & INDICATORS)
+     VIEW 5: PETA KISI-KISI (APPLE PROGRESS BAR, PINNED NOTE & INDICATORS)
      ======================================================================== */
   function renderGapBadgeHtml(status) {
     if (status === 'covered') {
@@ -246,7 +270,7 @@ export function createExamPrepController(deps) {
           <div class="pinned-note-body" ${pinnedNoteOpen ? '' : 'hidden'}>
             <label for="examPinnedNoteInput" class="sr-only">Catatan pribadi untuk paket ujian ini</label>
             <textarea id="examPinnedNoteInput" class="pinned-note-textarea" placeholder="Tulis bocoran atau penekanan guru di kelas (contoh: Perbandingan Tanam Paksa dan Politik Etis pasti keluar di esai, hafalkan tahun penting)...">${escapeHtml(noteText)}</textarea>
-            <p class="pinned-note-hint">Tersimpan otomatis ke perangkat dan langsung dijadikan prioritas tinggi oleh Tutor AI dan generator Simulasi Ujian.</p>
+            <p class="pinned-note-hint">Tersimpan otomatis ke Cloud Firestore dan langsung dijadikan prioritas tinggi oleh Tutor AI dan generator Simulasi Ujian.</p>
           </div>
         </section>
       </div>
@@ -469,13 +493,19 @@ export function createExamPrepController(deps) {
       `
       : '';
 
+    const progressPct = pipelineState.running
+      ? pipelineState.percent
+      : sources.length
+        ? Math.round((scannedCount / sources.length) * 100)
+        : 0;
+
     const scanVisualizerHtml = (pipelineState.running || sources.length > 0)
       ? `
         <section class="scan-visualizer-card" aria-label="Status Pemindaian Multi-Dokumen">
           <div class="liquid-progress-header">
             <div>
               <h3 class="liquid-progress-title">${pipelineState.running ? escapeHtml(pipelineState.stageLabel || 'Memindai Materi...') : `Daftar Dokumen Materi (${scannedCount} / ${sources.length} Dipindai)`}</h3>
-              <p class="section-meta">${pipelineState.running ? escapeHtml(pipelineState.detailLabel) : 'Setiap file dipindai terpisah dan disimpan ke cache lokal. Menambah file baru tidak memindai ulang file lama.'}</p>
+              <p class="section-meta">${pipelineState.running ? escapeHtml(pipelineState.detailLabel) : 'Hasil ekstraksi per file disimpan permanen di Cloud Firestore. Menambah file baru tidak memindai ulang file lama.'}</p>
             </div>
             <div class="toolbar-group">
               ${pendingOrFailed.length > 0 && indicators.length > 0 && !pipelineState.running ? `
@@ -493,8 +523,8 @@ export function createExamPrepController(deps) {
             </div>
           </div>
 
-          <div class="liquid-progress-track" role="progressbar" aria-valuenow="${pipelineState.running ? pipelineState.percent : (sources.length ? Math.round((scannedCount / sources.length) * 100) : 0)}" aria-valuemin="0" aria-valuemax="100">
-            <div class="liquid-progress-fill" style="width: ${pipelineState.running ? pipelineState.percent : (sources.length ? Math.round((scannedCount / sources.length) * 100) : 0)}%"></div>
+          <div class="liquid-progress-track" role="progressbar" aria-valuenow="${progressPct}" aria-valuemin="0" aria-valuemax="100">
+            <div class="liquid-progress-fill" style="width: ${progressPct}%"></div>
           </div>
 
           ${pipelineState.error ? `<p class="section-meta" style="color: var(--danger); margin-top: 8px;">${escapeHtml(pipelineState.error)}</p>` : ''}
@@ -584,7 +614,6 @@ export function createExamPrepController(deps) {
       </div>
 
       <div class="dual-upload-grid">
-        <!-- SLOT 1: FILE KISI-KISI UJIAN -->
         <section class="upload-slot-card" aria-label="Unggah File Kisi-Kisi Ujian">
           <div class="upload-slot-header">
             <h3 class="upload-slot-title">
@@ -595,8 +624,6 @@ export function createExamPrepController(deps) {
           </div>
           ${kisiSummaryHtml}
           <div class="dropzone glass-spotlight" id="kisiDropzone" tabindex="0" role="button" aria-label="Unggah file kisi-kisi ujian">
-            <span class="liquid-ripple-ring ring-1" aria-hidden="true"></span>
-            <span class="liquid-ripple-ring ring-2" aria-hidden="true"></span>
             <input type="file" id="kisiFileInput" accept="${ACCEPT_ALL_DOCS}" hidden>
             <span class="dropzone-orb" aria-hidden="true">
               <span class="material-symbols-rounded dropzone-icon">assignment</span>
@@ -606,7 +633,6 @@ export function createExamPrepController(deps) {
           </div>
         </section>
 
-        <!-- SLOT 2: MULTI-FILE BATCH UPLOAD MATERI -->
         <section class="upload-slot-card" aria-label="Unggah Banyak Dokumen Materi">
           <div class="upload-slot-header">
             <h3 class="upload-slot-title">
@@ -616,8 +642,6 @@ export function createExamPrepController(deps) {
             <span class="meta-chip meta-chip-accent">Multi-Upload</span>
           </div>
           <div class="dropzone glass-spotlight" id="multiSourceDropzone" tabindex="0" role="button" aria-label="Unggah banyak file materi pendukung sekaligus">
-            <span class="liquid-ripple-ring ring-1" aria-hidden="true"></span>
-            <span class="liquid-ripple-ring ring-2" aria-hidden="true"></span>
             <input type="file" id="multiSourceInput" accept="${ACCEPT_ALL_DOCS}" multiple hidden>
             <span class="dropzone-orb" aria-hidden="true">
               <span class="material-symbols-rounded dropzone-icon">upload_file</span>
@@ -634,7 +658,7 @@ export function createExamPrepController(deps) {
   }
 
   /* ========================================================================
-     3-STAGE SEPARATE SCANNING PIPELINE EXECUTION
+     3-STAGE SEPARATE SCANNING PIPELINE EXECUTION (GROQ HYBRID)
      ======================================================================== */
   async function handleKisiFileUpload(file) {
     const pack = getActivePack();
@@ -658,7 +682,11 @@ export function createExamPrepController(deps) {
 
     try {
       const parsed = await parseUploadedFile(file, file.name);
-      const indicators = await extractKisiKisiStructure(parsed);
+      const indicators = await extractKisiKisiStructure(parsed, (statusMsg) => {
+        pipelineState.detailLabel = statusMsg;
+        renderSourcesView();
+      });
+
       if (!indicators.length) {
         throw new Error('Tidak ditemukan poin indikator di file kisi-kisi tersebut. Coba file lain atau tambah indikator manual.');
       }
@@ -668,7 +696,6 @@ export function createExamPrepController(deps) {
       pack.updatedAt = Date.now();
       await putItem('examPacks', pack);
 
-      // Tandai sumber yang sudah ada agar dipindai ulang terhadap struktur kisi-kisi baru
       const existingSources = getSourcesForPack(pack.id);
       for (const src of existingSources) {
         src.scanStatus = 'pending';
@@ -685,7 +712,6 @@ export function createExamPrepController(deps) {
       await deps.refreshExamData();
       showToast(`Berhasil mengekstrak ${indicators.length} indikator kisi-kisi.`, 'success');
 
-      // Jika sudah ada file materi terunggah, langsung lanjutkan Tahap 2 & 3
       if (existingSources.length > 0) {
         await runBatchScanAndSynthesis(pack.id);
       }
@@ -784,7 +810,10 @@ export function createExamPrepController(deps) {
       renderSourcesView();
 
       try {
-        const findings = await scanSingleSourceAgainstIndicators(src, indicators);
+        const findings = await scanSingleSourceAgainstIndicators(src, indicators, (statusMsg) => {
+          pipelineState.detailLabel = statusMsg;
+          renderSourcesView();
+        });
         src.scanStatus = 'done';
         src.extractedFindings = findings;
         src.matchedCount = findings.length;
@@ -803,7 +832,6 @@ export function createExamPrepController(deps) {
       renderSourcesView();
     }
 
-    // TAHAP 3: Sintesis Peta Rangkuman & Gap Check Otomatis
     await runSynthesisOnly(pack.id, failedCount);
   }
 
@@ -825,7 +853,6 @@ export function createExamPrepController(deps) {
         renderSourcesView();
       });
 
-      // Pertahankan status centang mastered pengguna
       const prevMasteredMap = new Map(indicators.map((i) => [i.id, Boolean(i.mastered)]));
       pack.indicators = synthesizedIndicators.map((ind) => ({
         ...ind,
@@ -931,7 +958,7 @@ export function createExamPrepController(deps) {
         const pack = getPacks().find((p) => p.id === packId);
         const ok = await confirmAction({
           title: `Hapus Paket "${pack?.title || 'Ujian'}"?`,
-          message: 'Seluruh kisi-kisi, file materi pendukung di paket ini, dan riwayat chat paket ujian akan dihapus permanen.',
+          message: 'Seluruh kisi-kisi, hasil ekstraksi materi pendukung di paket ini, dan riwayat chat paket ujian akan dihapus permanen.',
           confirmLabel: 'Hapus Paket',
           danger: true
         });
@@ -956,7 +983,6 @@ export function createExamPrepController(deps) {
       }
     });
 
-    // Exam Pack Form Submit
     packForm?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const title = (packTitleInput?.value || '').trim();
@@ -999,7 +1025,6 @@ export function createExamPrepController(deps) {
       deps.onActivePackChanged?.(getActivePack());
     });
 
-    // Manual Indicator Form Submit
     indForm?.addEventListener('submit', async (event) => {
       event.preventDefault();
       const pack = getActivePack();
@@ -1059,7 +1084,6 @@ export function createExamPrepController(deps) {
       await deps.refreshExamData();
     });
 
-    // MAP VIEW EVENTS (Liquid Checkbox, Expand/Collapse, Pinned Note Debounce, Drill Indicator)
     mapContainer?.addEventListener('input', (event) => {
       if (event.target.id === 'examPinnedNoteInput') {
         const pack = getActivePack();
@@ -1103,7 +1127,6 @@ export function createExamPrepController(deps) {
         pack.updatedAt = Date.now();
         await putItem('examPacks', pack);
 
-        // Smooth tactile DOM update without breaking scroll position
         checkBtn.classList.toggle('is-checked', ind.mastered);
         checkBtn.setAttribute('aria-checked', String(ind.mastered));
         checkBtn.closest('.indicator-card')?.classList.toggle('is-mastered', ind.mastered);
@@ -1207,7 +1230,6 @@ export function createExamPrepController(deps) {
       }
     });
 
-    // SOURCES & CELAH VIEW EVENTS (Dual Dropzones, Batch Multi-Upload, Retry & Delete)
     sourcesContainer?.addEventListener('click', async (event) => {
       if (event.target.closest('#kisiDropzone') && !event.target.closest('input')) {
         document.getElementById('kisiFileInput')?.click();
@@ -1269,6 +1291,32 @@ export function createExamPrepController(deps) {
             type: pack.kisiFile.mimeType || 'application/octet-stream'
           });
           await handleKisiFileUpload(fileObj);
+        } else if (pack.kisiFile.extractedText) {
+          pipelineState = {
+            running: true,
+            stageLabel: 'Tahap 1: Memindai Ulang Teks Kisi-Kisi Cloud',
+            detailLabel: `Mengekstrak ulang indikator dari "${pack.kisiFile.fileName}"...`,
+            currentIndex: 0,
+            totalCount: 1,
+            percent: 30,
+            error: ''
+          };
+          renderSourcesView();
+          try {
+            const indicators = await extractKisiKisiStructure(pack.kisiFile);
+            if (!indicators.length) throw new Error('Tidak ada indikator ditemukan.');
+            pack.indicators = indicators;
+            pack.updatedAt = Date.now();
+            await putItem('examPacks', pack);
+            pipelineState.running = false;
+            await deps.refreshExamData();
+            showToast(`Berhasil mengekstrak ulang ${indicators.length} indikator.`, 'success');
+          } catch (err) {
+            pipelineState.running = false;
+            pipelineState.error = err.message || 'Gagal memindai ulang kisi-kisi.';
+            renderSourcesView();
+            showToast(pipelineState.error, 'error');
+          }
         } else {
           showToast('Pilih ulang file kisi-kisi dari perangkat untuk memindai ulang.', 'error');
           document.getElementById('kisiFileInput')?.click();
@@ -1301,7 +1349,6 @@ export function createExamPrepController(deps) {
       }
     });
 
-    // Drag & Drop for Both Zones
     ['dragenter', 'dragover'].forEach((evtName) => {
       sourcesContainer?.addEventListener(evtName, (event) => {
         const zone = event.target.closest('#kisiDropzone, #multiSourceDropzone');
@@ -1349,6 +1396,8 @@ export function createExamPrepController(deps) {
     getSourcesForPack,
     getActivePackChatContext,
     getGapCount,
+    clearActiveSelection,
+    resetState,
     isScanning: () => pipelineState.running
   };
 }
