@@ -1,5 +1,7 @@
 /* ==========================================================================
-   ANTI-BUG MARKDOWN + LATEX/MHCHEM + DOMPURIFY + HIGHLIGHT.JS + CITATIONS
+   BELAJAR KAPAN: RICH ACADEMIC RENDERER
+   Markdown (Marked + DOMPurify), KaTeX + mhchem, Highlight.js,
+   Cross-Document Citation Badges & Deterministic Topic Anchor Helpers
    ========================================================================== */
 
 export function escapeHtml(str) {
@@ -11,232 +13,162 @@ export function escapeHtml(str) {
     .replace(/'/g, '&#39;');
 }
 
-/**
- * Melindungi blok kode dan ekspresi LaTeX sebelum diparsing Marked.js
- * agar karakter _ (subscript) dan * (perkalian) di rumus tidak rusak oleh Markdown.
- */
-function protectMathAndRenderMarkdown(markdownText) {
-  const input = String(markdownText ?? '');
-  if (!input.trim()) return '';
+export function normalizeForMatch(text) {
+  return String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
 
-  const codeBlocks = [];
-  const mathTokens = [];
+export function slugifyTopicId(text, prefix = 'concept') {
+  const norm = normalizeForMatch(text).replace(/\s+/g, '-').slice(0, 48);
+  return `${prefix}-${norm || 'item'}`;
+}
 
-  // 1. Amankan fenced code blocks dan inline code agar tanda $ dalam kode tidak dianggap LaTeX
-  let text = input.replace(/```[\s\S]*?```/g, (match) => {
-    const idx = codeBlocks.push(match) - 1;
-    return `@@AKSARA_CODE_${idx}@@`;
-  });
+export function safeJSONParse(rawText) {
+  const text = String(rawText || '').trim();
+  if (!text) throw new Error('Respons JSON kosong.');
 
-  text = text.replace(/`[^`\n]+`/g, (match) => {
-    const idx = codeBlocks.push(match) - 1;
-    return `@@AKSARA_CODE_${idx}@@`;
-  });
+  // Strip optional markdown code fences
+  const fenceMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const candidate = fenceMatch ? fenceMatch[1].trim() : text;
 
-  // 2. Amankan display math: $$...$$ dan \[...\]
-  text = text.replace(/\$\$([\s\S]+?)\$\$/g, (match) => {
-    const idx = mathTokens.push(match) - 1;
-    return `@@AKSARA_MATH_${idx}@@`;
-  });
-
-  text = text.replace(/\\\[([\s\S]+?)\\\]/g, (match) => {
-    const idx = mathTokens.push(match) - 1;
-    return `@@AKSARA_MATH_${idx}@@`;
-  });
-
-  // 3. Amankan inline math: \(...\) dan $...$
-  text = text.replace(/\\\(([\s\S]+?)\\\)/g, (match) => {
-    const idx = mathTokens.push(match) - 1;
-    return `@@AKSARA_MATH_${idx}@@`;
-  });
-
-  text = text.replace(/(^|[^\\])\$(?!\s)([^\n$]+?)(?<!\s)\$/g, (full, prefix, body) => {
-    // Hindari angka mata uang sederhana seperti $50 atau $100
-    if (/^\d[\d.,]*$/.test(body.trim())) {
-      return full;
+  try {
+    return JSON.parse(candidate);
+  } catch {
+    const startObj = candidate.indexOf('{');
+    const endObj = candidate.lastIndexOf('}');
+    if (startObj !== -1 && endObj > startObj) {
+      const sliced = candidate.slice(startObj, endObj + 1);
+      try {
+        return JSON.parse(sliced);
+      } catch {
+        // Fix single LaTeX backslashes inside JSON strings
+        const escaped = sliced.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
+        return JSON.parse(escaped);
+      }
     }
-    const idx = mathTokens.push(`$${body}$`) - 1;
-    return `${prefix}@@AKSARA_MATH_${idx}@@`;
-  });
-
-  // 4. Kembalikan blok kode sebelum parsing Markdown
-  text = text.replace(/@@AKSARA_CODE_(\d+)@@/g, (_, idx) => codeBlocks[Number(idx)] ?? '');
-
-  // 5. Parse Markdown ke HTML
-  let rawHtml = '';
-  if (window.marked && typeof window.marked.parse === 'function') {
-    rawHtml = window.marked.parse(text, { gfm: true, breaks: true });
-  } else {
-    rawHtml = `<p>${escapeHtml(text).replace(/\n/g, '<br>')}</p>`;
+    throw new Error('Gagal mengurai struktur JSON dari AI.');
   }
-
-  // 6. Sanitasi HTML dengan DOMPurify
-  const safeHtml = window.DOMPurify
-    ? window.DOMPurify.sanitize(rawHtml, {
-        USE_PROFILES: { html: true },
-        FORBID_TAGS: ['style', 'script', 'iframe', 'object', 'embed']
-      })
-    : rawHtml;
-
-  // 7. Kembalikan token LaTeX dengan escapeHtml agar < dan > pada pertidaksamaan tetap aman
-  const htmlWithMath = safeHtml.replace(/@@AKSARA_MATH_(\d+)@@/g, (_, idx) => {
-    const rawMath = mathTokens[Number(idx)] ?? '';
-    return escapeHtml(rawMath);
-  });
-
-  return htmlWithMath;
 }
 
 /**
- * Mengubah penanda sitasi [Hal. 4], [Slide 12], [Bagian 2], [Gambar 1] menjadi badge HTML kontras tinggi
- * hanya pada text node di luar <code>, <pre>, dan elemen KaTeX.
+ * Mengubah penanda sitasi dokumen dan lintas dokumen seperti:
+ * [Hal. 4], [Slide 2], [Bagian 3], [Gambar], [Bab 2 VOC.pdf • Hal. 4], [Catatan Kelas.jpg]
+ * menjadi elemen badge HTML tanpa merusak ekspresi LaTeX ($...$).
  */
-function upgradeCitationsInDom(rootEl) {
-  const citationRegex = /(\[(?:Hal\.?|Halaman|Slide|Bagian|Bab|Gambar|Tabel|Lampiran)[^\]]{0,42}\])/gi;
-  const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, null);
-  const textNodes = [];
-
-  let node = walker.nextNode();
-  while (node) {
-    const parent = node.parentElement;
-    if (
-      parent &&
-      !parent.closest('code, pre, .katex, .citation-badge, script, style') &&
-      citationRegex.test(node.nodeValue || '')
-    ) {
-      textNodes.push(node);
-    }
-    citationRegex.lastIndex = 0;
-    node = walker.nextNode();
-  }
-
-  for (const textNode of textNodes) {
-    const text = textNode.nodeValue || '';
-    const parts = text.split(citationRegex);
-    if (parts.length <= 1) continue;
-
-    const frag = document.createDocumentFragment();
-    parts.forEach((part) => {
-      if (!part) return;
-      if (citationRegex.test(part)) {
-        citationRegex.lastIndex = 0;
-        const badge = document.createElement('span');
-        badge.className = 'citation-badge';
-        badge.textContent = part.replace(/^\[|\]$/g, '');
-        frag.appendChild(badge);
-      } else {
-        frag.appendChild(document.createTextNode(part));
+export function renderCitationBadgesHtml(htmlString) {
+  const source = String(htmlString || '');
+  // Lindungi tag HTML & blok kode agar hanya memproses teks biasa
+  return source.replace(
+    /\[((?:Hal\.|Halaman|Slide|Bagian|Gambar|Dokumen|Bab|Tabel|Lampiran|Catatan)[^\]]{0,90}|[^\]]{2,80}\.(?:pdf|docx|pptx|jpg|jpeg|png|webp|txt|md)(?:\s*[•|,-]\s*[^\]]{1,40})?)\]/gi,
+    (fullMatch, inner) => {
+      const clean = inner.trim();
+      if (!clean || clean.includes('<') || clean.includes('>') || clean.includes('$')) {
+        return fullMatch;
       }
+      return `<span class="citation-badge">${escapeHtml(clean)}</span>`;
+    }
+  );
+}
+
+/**
+ * Melindungi blok LaTeX ($...$ dan $$...$$) sebelum di-parse Marked.js
+ * agar karakter underscore (_) atau asterisk (*) di dalam rumus tidak dirusak menjadi italic Markdown.
+ */
+function protectMathBlocks(markdownText) {
+  const mathTokens = [];
+  let text = String(markdownText || '');
+
+  // Normalize \[...\] and \(...\) to $$...$$ and $...$
+  text = text.replace(/\\\[([\s\S]*?)\\\]/g, (_, expr) => `$$${expr}$$`);
+  text = text.replace(/\\\(([\s\S]*?)\\\)/g, (_, expr) => `$${expr}$`);
+
+  // Protect display math $$...$$
+  text = text.replace(/\$\$([\s\S]*?)\$\$/g, (match) => {
+    const idx = mathTokens.length;
+    mathTokens.push(match);
+    return `@@MATHBLOCK${idx}@@`;
+  });
+
+  // Protect inline math $...$
+  text = text.replace(/\$([^\n$]+?)\$/g, (match) => {
+    const idx = mathTokens.length;
+    mathTokens.push(match);
+    return `@@MATHINLINE${idx}@@`;
+  });
+
+  return { text, mathTokens };
+}
+
+function restoreMathBlocks(htmlString, mathTokens) {
+  return String(htmlString || '').replace(/@@MATH(?:BLOCK|INLINE)(\d+)@@/g, (_, idxStr) => {
+    const token = mathTokens[Number(idxStr)];
+    return token !== undefined ? escapeHtml(token) : '';
+  });
+}
+
+export function createRichFragmentHtml(rawMarkdown) {
+  const input = String(rawMarkdown ?? '').trim();
+  if (!input) return '';
+
+  const { text: protectedMd, mathTokens } = protectMathBlocks(input);
+
+  let html = '';
+  if (typeof window !== 'undefined' && window.marked && typeof window.marked.parse === 'function') {
+    html = window.marked.parse(protectedMd, {
+      breaks: true,
+      gfm: true
     });
-    textNode.parentNode.replaceChild(frag, textNode);
+  } else {
+    html = escapeHtml(protectedMd).replace(/\n/g, '<br>');
   }
+
+  html = renderCitationBadgesHtml(html);
+
+  if (typeof window !== 'undefined' && window.DOMPurify && typeof window.DOMPurify.sanitize === 'function') {
+    html = window.DOMPurify.sanitize(html, {
+      ADD_ATTR: ['class', 'target', 'rel']
+    });
+  }
+
+  return restoreMathBlocks(html, mathTokens);
 }
 
 export function enhanceRenderedContainer(containerEl) {
   if (!containerEl) return;
 
-  // 1. Render rumus matematika, fisika, dan reaksi kimia (\ce{...}) dengan KaTeX
-  if (typeof window.renderMathInElement === 'function') {
+  // Render KaTeX + mhchem formulas
+  if (typeof window !== 'undefined' && typeof window.renderMathInElement === 'function') {
     try {
       window.renderMathInElement(containerEl, {
         delimiters: [
           { left: '$$', right: '$$', display: true },
-          { left: '\\[', right: '\\]', display: true },
           { left: '$', right: '$', display: false },
+          { left: '\\[', right: '\\]', display: true },
           { left: '\\(', right: '\\)', display: false }
         ],
         throwOnError: false,
-        strict: 'ignore',
-        ignoredTags: ['script', 'noscript', 'style', 'textarea', 'pre', 'code']
+        strict: 'ignore'
       });
     } catch {
-      // Fallback: teks mentah tetap terbaca bila ekspresi tidak standar
+      // Abaikan jika ada ekspresi parsial agar UI tetap berjalan mulus
     }
   }
 
-  // 2. Highlight blok kode dengan Highlight.js
-  if (window.hljs && typeof window.hljs.highlightElement === 'function') {
-    const codeBlocks = containerEl.querySelectorAll('pre code');
-    codeBlocks.forEach((block) => {
+  // Highlight code blocks via Highlight.js
+  if (typeof window !== 'undefined' && window.hljs && typeof window.hljs.highlightElement === 'function') {
+    containerEl.querySelectorAll('pre code').forEach((block) => {
       if (!block.dataset.highlighted) {
-        window.hljs.highlightElement(block);
+        try {
+          window.hljs.highlightElement(block);
+        } catch {
+          // Abaikan error bahasa kode tak dikenal
+        }
       }
     });
   }
-
-  // 3. Ubah teks sitasi menjadi badge visual
-  upgradeCitationsInDom(containerEl);
-}
-
-export function renderRichContent(containerEl, markdownText) {
-  if (!containerEl) return;
-  containerEl.classList.add('rendered-md');
-  containerEl.innerHTML = protectMathAndRenderMarkdown(markdownText);
-  enhanceRenderedContainer(containerEl);
-}
-
-export function createRichFragmentHtml(markdownText) {
-  return protectMathAndRenderMarkdown(markdownText);
-}
-
-/**
- * Safe JSON parser khusus respons AI yang mengandung rumus LaTeX.
- * Menangani code fence markdown dan backslash tunggal LaTeX (\frac, \ce, \theta, \vec, dll.).
- */
-export function safeJSONParse(rawText) {
-  if (typeof rawText !== 'string') {
-    throw new Error('Respons AI bukan teks JSON yang valid.');
-  }
-
-  let cleaned = rawText.trim();
-
-  // Hapus pembungkus ```json ... ``` bila ada
-  const fenceMatch = cleaned.match(/^```(?:json)?\s*([\s\S]*?)\s*```$/i);
-  if (fenceMatch) {
-    cleaned = fenceMatch[1].trim();
-  }
-
-  // Ambil rentang objek {...} atau array [...] terluar
-  const firstObj = cleaned.indexOf('{');
-  const firstArr = cleaned.indexOf('[');
-  let startIdx = -1;
-  let endChar = '}';
-
-  if (firstObj !== -1 && (firstArr === -1 || firstObj < firstArr)) {
-    startIdx = firstObj;
-    endChar = '}';
-  } else if (firstArr !== -1) {
-    startIdx = firstArr;
-    endChar = ']';
-  }
-
-  if (startIdx !== -1) {
-    const lastIdx = cleaned.lastIndexOf(endChar);
-    if (lastIdx > startIdx) {
-      cleaned = cleaned.slice(startIdx, lastIdx + 1);
-    }
-  }
-
-  // Percobaan 1: Parse langsung
-  try {
-    return JSON.parse(cleaned);
-  } catch {
-    // Percobaan 2: Perbaiki backslash LaTeX yang tidak di-escape ganda di dalam string JSON
-    const repaired = repairLatexBackslashesInJson(cleaned);
-    try {
-      return JSON.parse(repaired);
-    } catch (err) {
-      throw new Error(`Gagal memproses format data terstruktur dari AI (${err.message}).`);
-    }
-  }
-}
-
-function repairLatexBackslashesInJson(jsonStr) {
-  // Gandakan backslash yang bukan escape JSON valid (\" \\ \/ \b \f \n \r \t \uXXXX)
-  // Termasuk perintah LaTeX yang diawali huruf escape JSON seperti \frac, \theta, \times, \text, \beta, \rho, \right, \nu, \neq
-  const latexCollisions = /(?<!\\)\\(frac|forall|flat|theta|times|text|textbf|textit|tan|tau|to|triangle|beta|bar|begin|binom|bot|bullet|rho|right|rightarrow|rangle|nu|neq|nabla|natural|not)(?![A-Za-z])/g;
-
-  let fixed = jsonStr.replace(latexCollisions, '\\\\$1');
-  fixed = fixed.replace(/\\(?!["\\/bfnrtu])/g, '\\\\');
-  return fixed;
 }
