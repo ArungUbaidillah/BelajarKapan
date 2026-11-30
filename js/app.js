@@ -1,12 +1,13 @@
 /* ==========================================================================
-   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (MULTI-USER CLOUD EDITION)
+   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (FULL GEMINI CLOUD EDITION)
    Connects:
+   - Auto-Heal Model Gemini saat Boot (anti sisa setting Groq / dash ilegal)
    - Firebase Auth Gate (Username + Password Virtual Email, No Email UI)
-   - Cloud Firestore Per-User Sync + Real-Time Sync Status Pill
+   - Cloud Firestore Per-User Sync + IndexedDB Local Blob Recovery
    - Sidebar Beranda Button + Summary Card Close (x) Button + Clean Home
+   - Full Gemini Native Multimodal (PDF <= 14 MB, Gambar, DOCX, PPTX, TXT)
    - Dual-Mode Sidebar ("Belajar" vs "Persiapan Ujian") & Dynamic Nav Bars
-   - Groq API via Cloudflare Worker Proxy + Hybrid PDF/Vision Pipeline
-   - Interactive Topic Shortcut Chips, Pinned Note, Highlight-to-Ask & Tutor AI
+   - Interactive Topic Chips, Pinned Note, Highlight-to-Ask & Tutor AI
    ========================================================================== */
 
 import {
@@ -16,6 +17,7 @@ import {
   getAll,
   getByIndex,
   putItem,
+  getLocalBlob,
   deleteDocumentCascade,
   deleteSubjectCascade,
   clearChatByDocument,
@@ -30,6 +32,7 @@ import { createAuthGateController, signOutUser } from './auth.js';
 import {
   parseUploadedFile,
   compressImageBlobToJpeg,
+  openPdfDocumentWithCMap,
   formatFileSize
 } from './file-parser.js';
 import {
@@ -40,7 +43,10 @@ import {
   enhanceRenderedContainer
 } from './renderer.js';
 import {
-  getGroqConnectionInfo,
+  autoHealGeminiSettings,
+  getGeminiSettings,
+  saveGeminiSettings,
+  getGeminiConnectionInfo,
   testApiConnection,
   generateDocumentSummary,
   sendTutorMessage
@@ -681,8 +687,8 @@ function renderSummaryView() {
   if (doc.summaryStatus === 'loading') {
     summaryContainer.innerHTML = renderProgressiveLoading({
       title: `Menganalisis "${doc.title}"`,
-      desc: doc.summaryProgressMsg || 'Membaca isi dokumen, menyusun konsep inti, rumus LaTeX, dan sitasi...',
-      steps: ['Ekstraksi konten', 'Pemetaan rumus & konsep', 'Penyusunan rangkuman bersitasi'],
+      desc: doc.summaryProgressMsg || 'Membaca isi dokumen dengan Gemini Native Multimodal, menyusun konsep inti, rumus LaTeX, dan sitasi...',
+      steps: ['Menyiapkan berkas', 'Pembacaan Native Multimodal', 'Penyusunan rangkuman bersitasi'],
       activeIndex: 1
     });
     return;
@@ -842,9 +848,17 @@ function renderSummaryView() {
 }
 
 async function processDocumentSummary(doc) {
+  // Ambil kembali Blob lokal dari IndexedDB bila sebelumnya gagal atau dimuat ulang
+  if (!(doc.fileBlob instanceof Blob) && (doc.fileType === 'pdf' || doc.fileType === 'image')) {
+    const localBlob = await getLocalBlob(`documents:${doc.id}`);
+    if (localBlob instanceof Blob) {
+      doc.fileBlob = localBlob;
+    }
+  }
+
   doc.summaryStatus = 'loading';
   doc.summaryError = '';
-  doc.summaryProgressMsg = 'Menghubungkan ke AI Groq dan membaca isi materi...';
+  doc.summaryProgressMsg = 'Menghubungkan ke Gemini Native Multimodal...';
   await putItem('documents', doc);
   renderSummaryView();
 
@@ -855,10 +869,21 @@ async function processDocumentSummary(doc) {
         renderSummaryView();
       }
     });
-    doc.summary = summary;
+
+    doc.summary = {
+      executiveSummary: summary.executiveSummary,
+      subtopics: summary.subtopics,
+      keyConcepts: summary.keyConcepts,
+      formulas: summary.formulas,
+      pitfalls: summary.pitfalls
+    };
     doc.topics = Array.isArray(summary.subtopics) ? summary.subtopics : [];
+    if (summary.extractedNotes && (!doc.extractedText || doc.extractedText.trim().length < 120)) {
+      doc.extractedText = summary.extractedNotes;
+    }
     doc.summaryStatus = 'ready';
     doc.summaryError = '';
+
     await putItem('documents', doc);
     if (state.activeDocId === doc.id) {
       renderSummaryView();
@@ -876,7 +901,7 @@ async function processDocumentSummary(doc) {
 }
 
 /* ==========================================================================
-   DOCUMENT PREVIEW (HYBRID: LOCAL BLOB ON UPLOAD DEVICE, CLEAN TEXT ON CLOUD)
+   DOCUMENT PREVIEW (LOCAL BLOB PDF.js 3.11.174 CMAP OR CLOUD EXTRACTED TEXT)
    ========================================================================== */
 async function renderPdfPage(pageNum) {
   if (!state.pdfDoc || !docPreviewBody) return;
@@ -909,6 +934,11 @@ async function toggleDocumentPreview(forceClose = false) {
   if (docPreviewTitle) docPreviewTitle.textContent = doc.fileName || doc.title;
   if (pdfControls) pdfControls.hidden = true;
 
+  if (!(doc.fileBlob instanceof Blob) && (doc.fileType === 'pdf' || doc.fileType === 'image')) {
+    const localBlob = await getLocalBlob(`documents:${doc.id}`);
+    if (localBlob instanceof Blob) doc.fileBlob = localBlob;
+  }
+
   if (doc.fileType === 'image' && doc.fileBlob instanceof Blob) {
     const url = URL.createObjectURL(doc.fileBlob);
     docPreviewBody.innerHTML = `<img src="${url}" alt="${escapeHtml(doc.title)}">`;
@@ -917,12 +947,8 @@ async function toggleDocumentPreview(forceClose = false) {
 
   if (doc.fileType === 'pdf' && doc.fileBlob instanceof Blob && window.pdfjsLib) {
     try {
-      if (!window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
-        window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-          'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-      }
       const buffer = await doc.fileBlob.arrayBuffer();
-      state.pdfDoc = await window.pdfjsLib.getDocument({ data: buffer }).promise;
+      state.pdfDoc = await openPdfDocumentWithCMap(buffer);
       state.pdfPageNum = 1;
       if (pdfControls) pdfControls.hidden = false;
       await renderPdfPage(1);
@@ -933,10 +959,10 @@ async function toggleDocumentPreview(forceClose = false) {
   }
 
   const missingBinaryNote = (doc.fileType === 'pdf' || doc.fileType === 'image') && !(doc.fileBlob instanceof Blob)
-    ? `<div class="preview-cloud-notice">Berkas asli hanya disimpan di perangkat tempat Anda mengunggah agar sinkronisasi Cloud tetap ringan dan gratis. Berikut teks hasil ekstraksi dokumen Anda yang tersimpan permanen di cloud:</div>`
+    ? `<div class="preview-cloud-notice">Berkas asli hanya disimpan di perangkat tempat Anda mengunggah agar sinkronisasi Cloud tetap ringan dan gratis. Berikut catatan teks dokumen Anda yang tersimpan permanen di cloud:</div>`
     : '';
 
-  const text = (doc.extractedText || 'Teks ekstraksi dokumen tidak tersedia.').slice(0, 18000);
+  const text = (doc.extractedText || 'Pratinjau teks belum tersedia untuk dokumen ini.').slice(0, 18000);
   docPreviewBody.innerHTML = `
     ${missingBinaryNote}
     <pre style="white-space: pre-wrap; width: 100%; font-family: var(--font-sans); font-size: 0.85rem; line-height: 1.6;">${escapeHtml(text)}</pre>
@@ -944,7 +970,7 @@ async function toggleDocumentPreview(forceClose = false) {
 }
 
 /* ==========================================================================
-   TUTOR AI CHAT (MODE BELAJAR + MODE PERSIAPAN UJIAN + PINNED NOTE)
+   TUTOR AI CHAT (DIRECT / SOCRATIC / FEYNMAN + VISION + PINNED NOTE)
    ========================================================================== */
 function syncChatModeUI() {
   if (!chatModeToggle) return;
@@ -1256,7 +1282,7 @@ async function refreshFlashcards() {
 }
 
 /* ==========================================================================
-   UPLOAD MODAL, SETTINGS MODAL (GROQ) & LOGOUT FLOW
+   UPLOAD MODAL, SETTINGS MODAL (FULL GEMINI) & LOGOUT FLOW
    ========================================================================== */
 function openUploadModalWithFile(file = null) {
   const sel = document.getElementById('uploadSubjectSelect');
@@ -1293,12 +1319,12 @@ function setPendingUploadFile(file) {
   }
 }
 
-function refreshGroqStatusBanner(overrideKey = null) {
-  const banner = document.getElementById('groqStatusBanner');
-  const textEl = document.getElementById('groqStatusText');
+function refreshAiStatusBanner(overrideKey = null) {
+  const banner = document.getElementById('aiStatusBanner');
+  const textEl = document.getElementById('aiStatusText');
   if (!banner || !textEl) return;
 
-  const info = getGroqConnectionInfo(overrideKey);
+  const info = getGeminiConnectionInfo(overrideKey);
   textEl.textContent = info.label;
   banner.classList.toggle('is-warning', !info.ready);
   const dot = banner.querySelector('.sync-status-dot');
@@ -1309,26 +1335,21 @@ function refreshGroqStatusBanner(overrideKey = null) {
 }
 
 function populateSettingsModal() {
-  const s = getSettings();
+  const appSettings = getSettings();
+  const geminiSettings = getGeminiSettings();
   const keyInput = document.getElementById('apiKeyInput');
   const modelSel = document.getElementById('modelSelect');
-  const visionSel = document.getElementById('visionModelSelect');
+  const fallbackSel = document.getElementById('fallbackModelSelect');
   const testResult = document.getElementById('apiTestResult');
 
-  if (keyInput) keyInput.value = s.apiKey || '';
-  if (modelSel) {
-    modelSel.value = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'].includes(s.model)
-      ? s.model
-      : 'llama-3.3-70b-versatile';
-  }
-  if (visionSel) {
-    visionSel.value = s.visionModel || 'meta-llama/llama-4-scout-17b-16e-instruct';
-  }
+  if (keyInput) keyInput.value = geminiSettings.apiKey || '';
+  if (modelSel) modelSel.value = geminiSettings.model || 'gemini-2.5-flash';
+  if (fallbackSel) fallbackSel.value = geminiSettings.fallbackModel || 'gemini-2.5-flash-lite';
   if (testResult) testResult.hidden = true;
 
-  refreshGroqStatusBanner();
+  refreshAiStatusBanner();
   updateUserAccountPill();
-  applyAmbientMotion(s.ambientMotion !== false);
+  applyAmbientMotion(appSettings.ambientMotion !== false);
 }
 
 async function handleLogoutRequest() {
@@ -1434,7 +1455,7 @@ function bindGlobalEvents() {
     goToHome();
   });
 
-  // Logout Buttons (Sidebar Account Pill & Settings Modal)
+  // Logout Buttons
   document.getElementById('btnLogout')?.addEventListener('click', handleLogoutRequest);
   document.getElementById('btnLogoutSettings')?.addEventListener('click', handleLogoutRequest);
 
@@ -1737,6 +1758,10 @@ function bindGlobalEvents() {
 
     try {
       const parsed = await parseUploadedFile(state.pendingUploadFile, customTitle);
+      if (parsed.isOversizedPdf) {
+        showToast('PDF di atas 14 MB diproses memakai mode ekstraksi teks terstruktur.');
+      }
+
       const docRecord = {
         id: generateId('doc'),
         subjectId,
@@ -1783,7 +1808,7 @@ function bindGlobalEvents() {
     showToast(`Mata pelajaran "${name}" ditambahkan.`, 'success');
   });
 
-  // Settings Modal (Groq Engine + Ambient Motion + Backup)
+  // Settings Modal (Full Gemini Engine + Ambient Motion + Backup)
   document.getElementById('btnToggleApiKeyVis')?.addEventListener('click', () => {
     const inp = document.getElementById('apiKeyInput');
     if (!inp) return;
@@ -1791,7 +1816,7 @@ function bindGlobalEvents() {
   });
 
   document.getElementById('apiKeyInput')?.addEventListener('input', (event) => {
-    refreshGroqStatusBanner(event.target.value);
+    refreshAiStatusBanner(event.target.value);
   });
 
   document.getElementById('btnToggleAmbientMotion')?.addEventListener('click', () => {
@@ -1803,25 +1828,25 @@ function bindGlobalEvents() {
 
   document.getElementById('btnTestApi')?.addEventListener('click', async () => {
     const apiKey = (document.getElementById('apiKeyInput')?.value || '').trim();
-    const model = document.getElementById('modelSelect')?.value || 'llama-3.3-70b-versatile';
+    const model = document.getElementById('modelSelect')?.value || 'gemini-2.5-flash';
     const resultEl = document.getElementById('apiTestResult');
 
     if (resultEl) {
       resultEl.hidden = false;
       resultEl.className = 'api-test-result';
-      resultEl.textContent = 'Menguji koneksi ke server AI Groq...';
+      resultEl.textContent = 'Menguji koneksi ke Google Gemini...';
     }
 
     try {
       const res = await testApiConnection(apiKey, model);
       if (resultEl) {
         resultEl.className = 'api-test-result is-ok';
-        resultEl.textContent = `Koneksi berhasil. Model aktif: ${res.model}.`;
+        resultEl.textContent = `Koneksi berhasil (${res.latencyMs} ms). Model aktif: ${res.model} (${res.routeLabel}).`;
       }
     } catch (err) {
       if (resultEl) {
         resultEl.className = 'api-test-result is-err';
-        resultEl.textContent = err.message || 'Gagal terhubung ke AI Groq.';
+        resultEl.textContent = err.message || 'Gagal terhubung ke AI Gemini.';
       }
     }
   });
@@ -1829,11 +1854,13 @@ function bindGlobalEvents() {
   document.getElementById('settingsForm')?.addEventListener('submit', (event) => {
     event.preventDefault();
     const apiKey = (document.getElementById('apiKeyInput')?.value || '').trim();
-    const model = document.getElementById('modelSelect')?.value || 'llama-3.3-70b-versatile';
-    const visionModel = document.getElementById('visionModelSelect')?.value || 'meta-llama/llama-4-scout-17b-16e-instruct';
-    saveSettings({ apiKey, model, visionModel });
+    const model = document.getElementById('modelSelect')?.value || 'gemini-2.5-flash';
+    const fallbackModel = document.getElementById('fallbackModelSelect')?.value || 'gemini-2.5-flash-lite';
+
+    saveGeminiSettings({ apiKey, model, fallbackModel });
+    refreshAiStatusBanner();
     closeModal('settingsModal');
-    showToast('Pengaturan berhasil disimpan.', 'success');
+    showToast('Pengaturan Gemini berhasil disimpan.', 'success');
   });
 
   document.getElementById('btnExportBackup')?.addEventListener('click', async () => {
@@ -1861,7 +1888,7 @@ function bindGlobalEvents() {
 
     const ok = await confirmAction({
       title: 'Impor Cadangan Data Belajar?',
-      message: 'Data akun ini di Cloud Firestore akan digantikan oleh isi berkas cadangan JSON (Groq API Key pribadi tetap dipertahankan).',
+      message: 'Data akun ini di Cloud Firestore akan digantikan oleh isi berkas cadangan JSON (Gemini API Key pribadi tetap dipertahankan).',
       confirmLabel: 'Impor Sekarang',
       danger: true
     });
@@ -1927,7 +1954,7 @@ function bindGlobalEvents() {
     const file = chatImageInput.files?.[0];
     if (!file) return;
     try {
-      const compressed = await compressImageBlobToJpeg(file, 1400, 0.82);
+      const compressed = await compressImageBlobToJpeg(file, 1600, 0.85);
       state.pendingChatImage = {
         mimeType: compressed.mimeType,
         base64: compressed.base64,
@@ -2000,7 +2027,6 @@ async function handleAuthResolved({ user, uid, username }) {
     return;
   }
 
-  // Pastikan data akun sebelumnya benar-benar bersih sebelum memuat akun baru
   resetInMemoryWorkspaceState();
   state.uid = uid;
   state.username = username || 'pengguna';
@@ -2036,6 +2062,9 @@ async function handleAuthResolved({ user, uid, username }) {
    APPLICATION BOOTSTRAP
    ========================================================================== */
 function bootstrap() {
+  // Auto-heal sisa konfigurasi Groq / karakter dash ilegal sebelum modul lain berjalan
+  autoHealGeminiSettings();
+
   initModalHandlers();
   initSpotlightEffects();
 
