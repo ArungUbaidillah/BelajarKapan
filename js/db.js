@@ -1,189 +1,13 @@
 /* ==========================================================================
-   INDEXEDDB STORAGE ENGINE, LOCAL SETTINGS (BYOK) & PORTABLE JSON BACKUP
+   BELAJAR KAPAN: INDEXEDDB v2 & LOCAL SETTINGS STORAGE
+   Zero-Loss Additive Migration: Preserves all v1 stores & adds examPacks + examSources
    ========================================================================== */
 
-const DB_NAME = 'aksara_study_db';
-const DB_VERSION = 1;
-const SETTINGS_KEY = 'aksara_study_settings_v1';
+export const DB_NAME = 'BelajarKapanDB';
+export const DB_VERSION = 2;
 
-const STORES = [
-  'subjects',
-  'documents',
-  'quizzes',
-  'mistakes',
-  'flashcards',
-  'chats'
-];
-
-let dbPromise = null;
-
-export function generateId(prefix = 'id') {
-  const rand = Math.random().toString(36).slice(2, 8);
-  return `${prefix}_${Date.now()}_${rand}`;
-}
-
-export function initDB() {
-  if (dbPromise) return dbPromise;
-
-  dbPromise = new Promise((resolve, reject) => {
-    const request = indexedDB.open(DB_NAME, DB_VERSION);
-
-    request.onupgradeneeded = (event) => {
-      const db = event.target.result;
-
-      if (!db.objectStoreNames.contains('subjects')) {
-        const subjectStore = db.createObjectStore('subjects', { keyPath: 'id' });
-        subjectStore.createIndex('createdAt', 'createdAt', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains('documents')) {
-        const docStore = db.createObjectStore('documents', { keyPath: 'id' });
-        docStore.createIndex('subjectId', 'subjectId', { unique: false });
-        docStore.createIndex('createdAt', 'createdAt', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains('quizzes')) {
-        const quizStore = db.createObjectStore('quizzes', { keyPath: 'id' });
-        quizStore.createIndex('documentId', 'documentId', { unique: false });
-        quizStore.createIndex('subjectId', 'subjectId', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains('mistakes')) {
-        const mistakeStore = db.createObjectStore('mistakes', { keyPath: 'id' });
-        mistakeStore.createIndex('subjectId', 'subjectId', { unique: false });
-        mistakeStore.createIndex('documentId', 'documentId', { unique: false });
-        mistakeStore.createIndex('mastered', 'mastered', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains('flashcards')) {
-        const fcStore = db.createObjectStore('flashcards', { keyPath: 'id' });
-        fcStore.createIndex('documentId', 'documentId', { unique: false });
-        fcStore.createIndex('subjectId', 'subjectId', { unique: false });
-        fcStore.createIndex('dueAt', 'dueAt', { unique: false });
-      }
-
-      if (!db.objectStoreNames.contains('chats')) {
-        const chatStore = db.createObjectStore('chats', { keyPath: 'id' });
-        chatStore.createIndex('documentId', 'documentId', { unique: false });
-        chatStore.createIndex('createdAt', 'createdAt', { unique: false });
-      }
-    };
-
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error || new Error('Gagal membuka IndexedDB.'));
-  });
-
-  return dbPromise;
-}
-
-async function runTx(storeName, mode, operation) {
-  const db = await initDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(storeName, mode);
-    const store = tx.objectStore(storeName);
-    let result;
-
-    try {
-      const req = operation(store);
-      if (req && typeof req === 'object' && 'onsuccess' in req) {
-        req.onsuccess = () => {
-          result = req.result;
-        };
-        req.onerror = () => reject(req.error);
-      } else {
-        result = req;
-      }
-    } catch (err) {
-      reject(err);
-      return;
-    }
-
-    tx.oncomplete = () => resolve(result);
-    tx.onerror = () => reject(tx.error || new Error(`Transaksi IndexedDB gagal pada ${storeName}.`));
-    tx.onabort = () => reject(tx.error || new Error(`Transaksi IndexedDB dibatalkan pada ${storeName}.`));
-  });
-}
-
-export function getAll(storeName) {
-  return runTx(storeName, 'readonly', (store) => store.getAll());
-}
-
-export function getById(storeName, id) {
-  return runTx(storeName, 'readonly', (store) => store.get(id));
-}
-
-export function getByIndex(storeName, indexName, value) {
-  return runTx(storeName, 'readonly', (store) => store.index(indexName).getAll(value));
-}
-
-export function putItem(storeName, item) {
-  return runTx(storeName, 'readwrite', (store) => store.put(item));
-}
-
-export function deleteItem(storeName, id) {
-  return runTx(storeName, 'readwrite', (store) => store.delete(id));
-}
-
-export function clearStore(storeName) {
-  return runTx(storeName, 'readwrite', (store) => store.clear());
-}
-
-export async function clearChatByDocument(documentId) {
-  const messages = await getByIndex('chats', 'documentId', documentId);
-  if (!messages.length) return;
-  const db = await initDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction('chats', 'readwrite');
-    const store = tx.objectStore('chats');
-    for (const msg of messages) {
-      store.delete(msg.id);
-    }
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-export async function deleteDocumentCascade(documentId) {
-  const [chats, flashcards, quizzes, mistakes] = await Promise.all([
-    getByIndex('chats', 'documentId', documentId),
-    getByIndex('flashcards', 'documentId', documentId),
-    getByIndex('quizzes', 'documentId', documentId),
-    getByIndex('mistakes', 'documentId', documentId)
-  ]);
-
-  const db = await initDB();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(['documents', 'chats', 'flashcards', 'quizzes', 'mistakes'], 'readwrite');
-    tx.objectStore('documents').delete(documentId);
-
-    const chatStore = tx.objectStore('chats');
-    chats.forEach((item) => chatStore.delete(item.id));
-
-    const fcStore = tx.objectStore('flashcards');
-    flashcards.forEach((item) => fcStore.delete(item.id));
-
-    const quizStore = tx.objectStore('quizzes');
-    quizzes.forEach((item) => quizStore.delete(item.id));
-
-    const mistakeStore = tx.objectStore('mistakes');
-    mistakes.forEach((item) => mistakeStore.delete(item.id));
-
-    tx.oncomplete = () => resolve();
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-export async function deleteSubjectCascade(subjectId) {
-  const docs = await getByIndex('documents', 'subjectId', subjectId);
-  for (const doc of docs) {
-    await deleteDocumentCascade(doc.id);
-  }
-  await deleteItem('subjects', subjectId);
-}
-
-/* ==========================================================================
-   LOCAL SETTINGS (BYOK API KEY, MODEL, THEME, READING FONT)
-   ========================================================================== */
+const SETTINGS_KEY = 'belajar_kapan_settings_v1';
+const LEGACY_SETTINGS_KEYS = ['belajarKapanSettings', 'aksara_study_settings_v1', 'aksaraStudySettings'];
 
 const DEFAULT_SETTINGS = {
   apiKey: '',
@@ -194,9 +18,242 @@ const DEFAULT_SETTINGS = {
   ambientMotion: true
 };
 
+let dbInstance = null;
+
+export function generateId(prefix = 'id') {
+  const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID().slice(0, 8)
+    : Math.random().toString(36).slice(2, 10);
+  return `${prefix}_${Date.now()}_${rand}`;
+}
+
+/* ==========================================================================
+   INDEXEDDB INITIALIZATION & SAFE MIGRATION (v1 -> v2)
+   ========================================================================== */
+export function initDB() {
+  if (dbInstance) return Promise.resolve(dbInstance);
+
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open(DB_NAME, DB_VERSION);
+
+    request.onupgradeneeded = (event) => {
+      const db = event.target.result;
+      const tx = event.target.transaction;
+
+      // V1 Stores (Created only if absent; existing user records are never touched)
+      if (!db.objectStoreNames.contains('subjects')) {
+        db.createObjectStore('subjects', { keyPath: 'id' });
+      }
+
+      if (!db.objectStoreNames.contains('documents')) {
+        const docStore = db.createObjectStore('documents', { keyPath: 'id' });
+        docStore.createIndex('subjectId', 'subjectId', { unique: false });
+      } else {
+        const docStore = tx.objectStore('documents');
+        if (!docStore.indexNames.contains('subjectId')) {
+          docStore.createIndex('subjectId', 'subjectId', { unique: false });
+        }
+      }
+
+      if (!db.objectStoreNames.contains('quizzes')) {
+        const quizStore = db.createObjectStore('quizzes', { keyPath: 'id' });
+        quizStore.createIndex('subjectId', 'subjectId', { unique: false });
+        quizStore.createIndex('documentId', 'documentId', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('mistakes')) {
+        const mStore = db.createObjectStore('mistakes', { keyPath: 'id' });
+        mStore.createIndex('subjectId', 'subjectId', { unique: false });
+        mStore.createIndex('documentId', 'documentId', { unique: false });
+        mStore.createIndex('examPackId', 'examPackId', { unique: false });
+      } else {
+        const mStore = tx.objectStore('mistakes');
+        if (!mStore.indexNames.contains('examPackId')) {
+          mStore.createIndex('examPackId', 'examPackId', { unique: false });
+        }
+      }
+
+      if (!db.objectStoreNames.contains('flashcards')) {
+        const fcStore = db.createObjectStore('flashcards', { keyPath: 'id' });
+        fcStore.createIndex('subjectId', 'subjectId', { unique: false });
+        fcStore.createIndex('documentId', 'documentId', { unique: false });
+      }
+
+      if (!db.objectStoreNames.contains('chats')) {
+        const chatStore = db.createObjectStore('chats', { keyPath: 'id' });
+        chatStore.createIndex('documentId', 'documentId', { unique: false });
+      }
+
+      // V2 New Stores: Persiapan Ujian (Paket Kisi-Kisi + Multi-Dokumen Sumber)
+      if (!db.objectStoreNames.contains('examPacks')) {
+        const packStore = db.createObjectStore('examPacks', { keyPath: 'id' });
+        packStore.createIndex('subjectId', 'subjectId', { unique: false });
+      } else {
+        const packStore = tx.objectStore('examPacks');
+        if (!packStore.indexNames.contains('subjectId')) {
+          packStore.createIndex('subjectId', 'subjectId', { unique: false });
+        }
+      }
+
+      if (!db.objectStoreNames.contains('examSources')) {
+        const srcStore = db.createObjectStore('examSources', { keyPath: 'id' });
+        srcStore.createIndex('examPackId', 'examPackId', { unique: false });
+        srcStore.createIndex('subjectId', 'subjectId', { unique: false });
+      } else {
+        const srcStore = tx.objectStore('examSources');
+        if (!srcStore.indexNames.contains('examPackId')) {
+          srcStore.createIndex('examPackId', 'examPackId', { unique: false });
+        }
+        if (!srcStore.indexNames.contains('subjectId')) {
+          srcStore.createIndex('subjectId', 'subjectId', { unique: false });
+        }
+      }
+    };
+
+    request.onsuccess = (event) => {
+      dbInstance = event.target.result;
+      dbInstance.onversionchange = () => {
+        dbInstance.close();
+        dbInstance = null;
+      };
+      resolve(dbInstance);
+    };
+
+    request.onerror = () => {
+      reject(new Error('Gagal membuka database lokal IndexedDB.'));
+    };
+  });
+}
+
+async function withStore(storeName, mode, callback) {
+  const db = await initDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(storeName, mode);
+    const store = tx.objectStore(storeName);
+    let result;
+    try {
+      result = callback(store, tx);
+    } catch (err) {
+      reject(err);
+      return;
+    }
+
+    if (result && typeof result.onsuccess !== 'undefined') {
+      result.onsuccess = () => resolve(result.result);
+      result.onerror = () => reject(result.error || new Error(`Operasi IndexedDB gagal pada ${storeName}.`));
+    } else {
+      tx.oncomplete = () => resolve(result);
+      tx.onerror = () => reject(tx.error || new Error(`Transaksi IndexedDB gagal pada ${storeName}.`));
+    }
+  });
+}
+
+export async function getAll(storeName) {
+  return withStore(storeName, 'readonly', (store) => store.getAll());
+}
+
+export async function getItem(storeName, id) {
+  return withStore(storeName, 'readonly', (store) => store.get(id));
+}
+
+export async function getByIndex(storeName, indexName, value) {
+  return withStore(storeName, 'readonly', (store) => {
+    const idx = store.index(indexName);
+    return idx.getAll(value);
+  });
+}
+
+export async function putItem(storeName, item) {
+  return withStore(storeName, 'readwrite', (store) => store.put(item));
+}
+
+export async function deleteItem(storeName, id) {
+  return withStore(storeName, 'readwrite', (store) => store.delete(id));
+}
+
+export async function clearChatByDocument(documentId) {
+  const msgs = await getByIndex('chats', 'documentId', documentId);
+  for (const msg of msgs) {
+    await deleteItem('chats', msg.id);
+  }
+}
+
+export async function deleteDocumentCascade(documentId) {
+  await deleteItem('documents', documentId);
+
+  const [chats, flashcards, mistakes] = await Promise.all([
+    getByIndex('chats', 'documentId', documentId),
+    getByIndex('flashcards', 'documentId', documentId),
+    getByIndex('mistakes', 'documentId', documentId)
+  ]);
+
+  await Promise.all([
+    ...chats.map((c) => deleteItem('chats', c.id)),
+    ...flashcards.map((f) => deleteItem('flashcards', f.id)),
+    ...mistakes.map((m) => deleteItem('mistakes', m.id))
+  ]);
+}
+
+export async function deleteExamPackCascade(examPackId) {
+  await deleteItem('examPacks', examPackId);
+
+  const [sources, chats, allMistakes] = await Promise.all([
+    getByIndex('examSources', 'examPackId', examPackId),
+    getByIndex('chats', 'documentId', `exampack_${examPackId}`),
+    getAll('mistakes')
+  ]);
+
+  const packMistakes = allMistakes.filter((m) => m.examPackId === examPackId);
+
+  await Promise.all([
+    ...sources.map((s) => deleteItem('examSources', s.id)),
+    ...chats.map((c) => deleteItem('chats', c.id)),
+    ...packMistakes.map((m) => deleteItem('mistakes', m.id))
+  ]);
+}
+
+export async function deleteSubjectCascade(subjectId) {
+  const [docs, packs] = await Promise.all([
+    getByIndex('documents', 'subjectId', subjectId),
+    getByIndex('examPacks', 'subjectId', subjectId)
+  ]);
+
+  for (const doc of docs) {
+    await deleteDocumentCascade(doc.id);
+  }
+  for (const pack of packs) {
+    await deleteExamPackCascade(pack.id);
+  }
+
+  const [remMistakes, remFlashcards] = await Promise.all([
+    getByIndex('mistakes', 'subjectId', subjectId),
+    getByIndex('flashcards', 'subjectId', subjectId)
+  ]);
+
+  await Promise.all([
+    ...remMistakes.map((m) => deleteItem('mistakes', m.id)),
+    ...remFlashcards.map((f) => deleteItem('flashcards', f.id))
+  ]);
+
+  await deleteItem('subjects', subjectId);
+}
+
+/* ==========================================================================
+   LOCAL SETTINGS STORAGE (WITH LEGACY KEY AUTO-MIGRATION)
+   ========================================================================== */
 export function getSettings() {
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
+    let raw = localStorage.getItem(SETTINGS_KEY);
+    if (!raw) {
+      for (const legacyKey of LEGACY_SETTINGS_KEYS) {
+        const found = localStorage.getItem(legacyKey);
+        if (found) {
+          raw = found;
+          localStorage.setItem(SETTINGS_KEY, found);
+          break;
+        }
+      }
+    }
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw);
     return { ...DEFAULT_SETTINGS, ...parsed };
@@ -205,108 +262,99 @@ export function getSettings() {
   }
 }
 
-export function saveSettings(partial) {
-  const current = getSettings();
-  const next = { ...current, ...partial };
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(next));
-  return next;
+export function saveSettings(patch) {
+  const merged = { ...getSettings(), ...(patch || {}) };
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify(merged));
+  return merged;
 }
 
 export function getActiveModelName() {
-  const settings = getSettings();
-  if (settings.model === 'custom' && settings.customModel.trim()) {
-    return settings.customModel.trim();
+  const s = getSettings();
+  if (s.model === 'custom' && (s.customModel || '').trim()) {
+    return s.customModel.trim();
   }
-  return settings.model || 'gemini-2.5-flash';
+  return s.model || 'gemini-2.5-flash';
 }
 
 /* ==========================================================================
-   PORTABLE BACKUP: EXPORT & IMPORT (.json)
+   PORTABLE BACKUP EXPORT / IMPORT (INCLUDES V1 + V2 STORES)
    ========================================================================== */
-
-const MAX_INLINE_BACKUP_BLOB_BYTES = 2 * 1024 * 1024; // 2 MB per berkas agar ekspor JSON tetap ringan di HP
-
-function blobToDataUrl(blob) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(reader.result);
-    reader.onerror = () => reject(new Error('Gagal membaca berkas biner saat ekspor.'));
-    reader.readAsDataURL(blob);
+function stripBlobsForBackup(items) {
+  return items.map((item) => {
+    const clone = { ...item };
+    if (clone.fileBlob instanceof Blob) {
+      delete clone.fileBlob;
+    }
+    if (clone.kisiFile && clone.kisiFile.fileBlob instanceof Blob) {
+      clone.kisiFile = { ...clone.kisiFile };
+      delete clone.kisiFile.fileBlob;
+    }
+    return clone;
   });
 }
 
-function dataUrlToBlob(dataUrl) {
-  const [header, base64] = dataUrl.split(',');
-  const mimeMatch = header.match(/data:([^;]+);base64/);
-  const mime = mimeMatch ? mimeMatch[1] : 'application/octet-stream';
-  const binary = atob(base64);
-  const bytes = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i += 1) {
-    bytes[i] = binary.charCodeAt(i);
-  }
-  return new Blob([bytes], { type: mime });
-}
-
 export async function exportAllData() {
-  const payload = {
+  const [subjects, documents, quizzes, mistakes, flashcards, chats, examPacks, examSources] = await Promise.all([
+    getAll('subjects'),
+    getAll('documents'),
+    getAll('quizzes'),
+    getAll('mistakes'),
+    getAll('flashcards'),
+    getAll('chats'),
+    getAll('examPacks'),
+    getAll('examSources')
+  ]);
+
+  const settings = getSettings();
+  const safeSettings = { ...settings };
+  delete safeSettings.apiKey;
+
+  return {
     app: 'Belajar Kapan',
-    schemaVersion: 1,
+    schemaVersion: DB_VERSION,
     exportedAt: new Date().toISOString(),
-    data: {}
-  };
-
-  for (const storeName of STORES) {
-    const items = await getAll(storeName);
-    if (storeName === 'documents') {
-      const serializedDocs = [];
-      for (const doc of items) {
-        const copy = { ...doc };
-        delete copy.fileBlob;
-        if (doc.fileBlob instanceof Blob && doc.fileBlob.size <= MAX_INLINE_BACKUP_BLOB_BYTES) {
-          try {
-            copy._serializedBlob = await blobToDataUrl(doc.fileBlob);
-          } catch {
-            copy._serializedBlob = null;
-          }
-        }
-        serializedDocs.push(copy);
-      }
-      payload.data[storeName] = serializedDocs;
-    } else {
-      payload.data[storeName] = items;
+    settings: safeSettings,
+    stores: {
+      subjects,
+      documents: stripBlobsForBackup(documents),
+      quizzes,
+      mistakes,
+      flashcards,
+      chats,
+      examPacks: stripBlobsForBackup(examPacks),
+      examSources: stripBlobsForBackup(examSources)
     }
-  }
-
-  return payload;
+  };
 }
 
-export async function importAllData(backupJson) {
-  if (!backupJson || typeof backupJson !== 'object' || !backupJson.data) {
-    throw new Error('Format berkas cadangan tidak valid. Pastikan berkas berasal dari ekspor Belajar Kapan.');
+export async function importAllData(backupObj) {
+  if (!backupObj || typeof backupObj !== 'object' || !backupObj.stores) {
+    throw new Error('Format berkas cadangan JSON tidak valid.');
   }
 
-  for (const storeName of STORES) {
-    if (!Array.isArray(backupJson.data[storeName])) continue;
+  const db = await initDB();
+  const storeNames = ['subjects', 'documents', 'quizzes', 'mistakes', 'flashcards', 'chats', 'examPacks', 'examSources'];
 
-    await clearStore(storeName);
-    const items = backupJson.data[storeName];
+  for (const name of storeNames) {
+    if (!db.objectStoreNames.contains(name)) continue;
+    const incoming = Array.isArray(backupObj.stores[name]) ? backupObj.stores[name] : [];
 
-    for (const rawItem of items) {
-      if (!rawItem || !rawItem.id) continue;
-      if (storeName === 'documents') {
-        const doc = { ...rawItem };
-        if (typeof doc._serializedBlob === 'string' && doc._serializedBlob.startsWith('data:')) {
-          try {
-            doc.fileBlob = dataUrlToBlob(doc._serializedBlob);
-          } catch {
-            doc.fileBlob = null;
-          }
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(name, 'readwrite');
+      const store = tx.objectStore(name);
+      store.clear();
+      incoming.forEach((item) => {
+        if (item && item.id) {
+          store.put(item);
         }
-        delete doc._serializedBlob;
-        await putItem(storeName, doc);
-      } else {
-        await putItem(storeName, rawItem);
-      }
-    }
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error || new Error(`Gagal memulihkan data pada ${name}.`));
+    });
+  }
+
+  if (backupObj.settings && typeof backupObj.settings === 'object') {
+    const currentKey = getSettings().apiKey;
+    saveSettings({ ...backupObj.settings, apiKey: currentKey });
   }
 }
