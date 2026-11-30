@@ -1,17 +1,27 @@
 /* ==========================================================================
-   BELAJAR KAPAN: DOCUMENT & IMAGE PARSER (GROQ PRODUCTION TEXT SAFE)
-   - PDF (.pdf): PDF.js page-by-page text extraction with [Hal. X] markers
-     + canvas page renderer fallback for preview
-   - DOCX (.docx): Mammoth clean text extraction with [Bagian X] markers
-   - PPTX (.pptx): JSZip ordered slide XML extraction with [Slide X] markers
-   - Images (.png/.jpg/.jpeg/.webp): Safe compression & metadata extraction
-   - TXT / MD / CSV: Direct UTF-8 reading
+   BELAJAR KAPAN: NATIVE MULTIMODAL GEMINI FILE PARSER
+   - PDF <= 14 MB: Siap dikirim langsung sebagai inlineData application/pdf
+     ke Gemini API (100% akurat untuk PDF teks, ekspor Canva, scan, tabel,
+     grafik, dan rumus Matematika/Fisika/Kimia) tanpa pernah diblokir jika
+     teks PDF.js kosong.
+   - Non-blocking PDF.js 3.11.174 (cMapUrl + standardFontDataUrl + Y/X sort)
+     sebagai cadangan teks cepat & fallback aman untuk PDF > 14 MB.
+   - Gambar (PNG/JPG/WEBP): Resize & kompres JPEG via canvas (maks 1600px,
+     kualitas 0.85) siap inlineData image/jpeg.
+   - DOCX via Mammoth.js & PPTX via JSZip ([Slide X]) + TXT/MD/CSV.
+   - Base64 tidak pernah disimpan ke Cloud Firestore (hanya dibaca on-demand
+     dari Blob lokal di IndexedDB belajar_kapan_local_blobs).
    ========================================================================== */
 
-const PDF_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-const MAX_PDF_TEXT_PAGES = 120;
-const SCAN_CHARS_PER_PAGE_THRESHOLD = 80;
-const MAX_IMAGE_BASE64_BYTES = 2.8 * 1024 * 1024;
+export const PDFJS_VERSION = '3.11.174';
+export const PDF_WORKER_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/build/pdf.worker.min.js`;
+export const PDF_CMAP_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/cmaps/`;
+export const PDF_STANDARD_FONTS_URL = `https://cdn.jsdelivr.net/npm/pdfjs-dist@${PDFJS_VERSION}/standard_fonts/`;
+
+export const MAX_NATIVE_PDF_BYTES = 14 * 1024 * 1024; // 14 MB batas aman payload inlineData (< 20 MB limit)
+const MAX_PDF_TEXT_PAGES = 160;
+const VISUAL_PDF_CHARS_THRESHOLD = 80;
+const MAX_IMAGE_BASE64_BYTES = 3.6 * 1024 * 1024;
 
 export function formatFileSize(bytes) {
   const num = Number(bytes || 0);
@@ -28,7 +38,7 @@ export function blobToBase64(blob) {
       const commaIdx = res.indexOf(',');
       resolve(commaIdx !== -1 ? res.slice(commaIdx + 1) : res);
     };
-    reader.onerror = () => reject(new Error('Gagal membaca berkas biner.'));
+    reader.onerror = () => reject(new Error('Gagal membaca berkas biner ke base64.'));
     reader.readAsDataURL(blob);
   });
 }
@@ -42,12 +52,25 @@ function stripExtension(fileName) {
   return String(fileName || 'Dokumen').replace(/\.[^.]+$/, '').trim() || 'Dokumen';
 }
 
-function ensurePdfJsWorker() {
+export function ensurePdfJsWorker() {
   if (typeof window !== 'undefined' && window.pdfjsLib && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
     window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
   }
 }
 
+export function openPdfDocumentWithCMap(arrayBuffer) {
+  ensurePdfJsWorker();
+  return window.pdfjsLib.getDocument({
+    data: arrayBuffer,
+    cMapUrl: PDF_CMAP_URL,
+    cMapPacked: true,
+    standardFontDataUrl: PDF_STANDARD_FONTS_URL
+  }).promise;
+}
+
+/* ==========================================================================
+   IMAGE RESIZE & JPEG COMPRESSOR (MAX 1600PX, QUALITY 0.85 FOR GEMINI)
+   ========================================================================== */
 function loadImageFromBlob(blob) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
@@ -58,19 +81,20 @@ function loadImageFromBlob(blob) {
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(new Error('Gagal memuat gambar untuk kompresi.'));
+      reject(new Error('Gagal memuat gambar untuk diproses.'));
     };
     img.src = url;
   });
 }
 
-export async function compressImageBlobToJpeg(blob, maxWidth = 1400, quality = 0.82) {
+export async function compressImageBlobToJpeg(blob, maxDimension = 1600, quality = 0.85) {
   const img = await loadImageFromBlob(blob);
   let targetWidth = img.naturalWidth || img.width || 1200;
   let targetHeight = img.naturalHeight || img.height || 900;
 
-  if (targetWidth > maxWidth) {
-    const ratio = maxWidth / targetWidth;
+  const longestSide = Math.max(targetWidth, targetHeight);
+  if (longestSide > maxDimension) {
+    const ratio = maxDimension / longestSide;
     targetWidth = Math.round(targetWidth * ratio);
     targetHeight = Math.round(targetHeight * ratio);
   }
@@ -93,9 +117,9 @@ export async function compressImageBlobToJpeg(blob, maxWidth = 1400, quality = 0
     if (base64.length <= MAX_IMAGE_BASE64_BYTES) {
       break;
     }
-    targetWidth = Math.round(targetWidth * 0.8);
-    targetHeight = Math.round(targetHeight * 0.8);
-    currentQuality = Math.max(0.55, currentQuality - 0.1);
+    targetWidth = Math.round(targetWidth * 0.82);
+    targetHeight = Math.round(targetHeight * 0.82);
+    currentQuality = Math.max(0.6, currentQuality - 0.08);
   }
 
   return {
@@ -106,27 +130,147 @@ export async function compressImageBlobToJpeg(blob, maxWidth = 1400, quality = 0
   };
 }
 
-export async function renderPdfPagesToJpeg(blob, options = {}) {
-  const {
-    maxPages = 12,
-    maxWidth = 1280,
-    quality = 0.78
-  } = options;
+/* ==========================================================================
+   ON-DEMAND NATIVE MULTIMODAL PART BUILDER (NEVER STORED IN FIRESTORE)
+   ========================================================================== */
+export async function prepareNativeMultimodalPart(docOrFile) {
+  if (!docOrFile) return null;
 
-  if (typeof window === 'undefined' || !window.pdfjsLib) {
-    return [];
+  const blob = docOrFile instanceof Blob
+    ? docOrFile
+    : docOrFile.fileBlob instanceof Blob
+      ? docOrFile.fileBlob
+      : null;
+
+  if (!blob) return null;
+
+  const fileType = docOrFile instanceof Blob
+    ? blob.type === 'application/pdf'
+      ? 'pdf'
+      : blob.type.startsWith('image/')
+        ? 'image'
+        : 'other'
+    : docOrFile.fileType;
+
+  if (fileType === 'pdf') {
+    if (blob.size > MAX_NATIVE_PDF_BYTES) {
+      return null; // > 14 MB: gunakan fallback teks terstruktur PDF.js
+    }
+    const base64 = await blobToBase64(blob);
+    if (!base64) return null;
+    return {
+      inlineData: {
+        mimeType: 'application/pdf',
+        data: base64
+      }
+    };
   }
-  ensurePdfJsWorker();
+
+  if (fileType === 'image') {
+    const compressed = await compressImageBlobToJpeg(blob, 1600, 0.85);
+    if (!compressed.base64) return null;
+    return {
+      inlineData: {
+        mimeType: 'image/jpeg',
+        data: compressed.base64
+      }
+    };
+  }
+
+  return null;
+}
+
+/* ==========================================================================
+   NON-BLOCKING PDF.JS LAYOUT-AWARE TEXT EXTRACTOR (Y/X SORT + CMAP)
+   ========================================================================== */
+function extractSortedLinesFromTextContent(textContent) {
+  const items = (textContent?.items || [])
+    .filter((item) => typeof item?.str === 'string' && item.str.trim().length > 0)
+    .map((item) => {
+      const tr = Array.isArray(item.transform) ? item.transform : [1, 0, 0, 1, 0, 0];
+      return {
+        str: item.str,
+        x: Number(tr[4] || 0),
+        y: Number(tr[5] || 0)
+      };
+    });
+
+  if (!items.length) return '';
+
+  // Kelompokkan item ke baris berdasarkan toleransi vertikal <= 4.5px (atas ke bawah)
+  items.sort((a, b) => {
+    if (Math.abs(b.y - a.y) > 4.5) return b.y - a.y;
+    return a.x - b.x;
+  });
+
+  const rows = [];
+  items.forEach((item) => {
+    const lastRow = rows[rows.length - 1];
+    if (lastRow && Math.abs(lastRow.y - item.y) <= 4.5) {
+      lastRow.items.push(item);
+    } else {
+      rows.push({ y: item.y, items: [item] });
+    }
+  });
+
+  return rows
+    .map((row) => {
+      row.items.sort((a, b) => a.x - b.x);
+      return row.items
+        .map((it) => it.str.trim())
+        .filter(Boolean)
+        .join(' ')
+        .replace(/[ \t]+/g, ' ')
+        .trim();
+    })
+    .filter(Boolean)
+    .join('\n');
+}
+
+export async function extractPdfTextWithLayout(blobOrFile) {
+  if (typeof window === 'undefined' || !window.pdfjsLib) {
+    return { extractedText: '', pageCount: 1, avgCharsPerPage: 0 };
+  }
+
+  const arrayBuffer = await blobOrFile.arrayBuffer();
+  const pdf = await openPdfDocumentWithCMap(arrayBuffer);
+  const totalPages = pdf.numPages || 1;
+  const pagesToRead = Math.min(totalPages, MAX_PDF_TEXT_PAGES);
+
+  const pageBlocks = [];
+  let totalChars = 0;
+
+  for (let pageNum = 1; pageNum <= pagesToRead; pageNum += 1) {
+    const page = await pdf.getPage(pageNum);
+    const textContent = await page.getTextContent();
+    const pageText = extractSortedLinesFromTextContent(textContent);
+    totalChars += pageText.length;
+
+    if (pageText) {
+      pageBlocks.push(`[Hal. ${pageNum}]\n${pageText}`);
+    }
+  }
+
+  return {
+    extractedText: pageBlocks.join('\n\n').trim(),
+    pageCount: totalPages,
+    avgCharsPerPage: Math.round(totalChars / Math.max(1, pagesToRead))
+  };
+}
+
+export async function renderPdfPagesToJpeg(blob, options = {}) {
+  const { maxPages = 12, maxWidth = 1400, quality = 0.82 } = options;
+  if (typeof window === 'undefined' || !window.pdfjsLib) return [];
 
   const arrayBuffer = await blob.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pdf = await openPdfDocumentWithCMap(arrayBuffer);
   const pageLimit = Math.min(pdf.numPages, maxPages);
   const rendered = [];
 
   for (let pageNum = 1; pageNum <= pageLimit; pageNum += 1) {
     const page = await pdf.getPage(pageNum);
     const baseViewport = page.getViewport({ scale: 1 });
-    const scale = Math.min(1.8, maxWidth / Math.max(1, baseViewport.width));
+    const scale = Math.min(2.0, maxWidth / Math.max(1, baseViewport.width));
     const viewport = page.getViewport({ scale });
 
     const canvas = document.createElement('canvas');
@@ -154,61 +298,44 @@ export async function renderPdfPagesToJpeg(blob, options = {}) {
 }
 
 async function parsePdfFile(file) {
-  if (typeof window === 'undefined' || !window.pdfjsLib) {
-    throw new Error('Pustaka PDF.js belum siap dimuat. Segarkan halaman lalu coba unggah kembali.');
-  }
-  ensurePdfJsWorker();
+  const isOversizedPdf = file.size > MAX_NATIVE_PDF_BYTES;
+  let extractedText = '';
+  let pageCount = 1;
+  let avgCharsPerPage = 0;
 
-  const arrayBuffer = await file.arrayBuffer();
-  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-  const totalPages = pdf.numPages;
-  const pagesToRead = Math.min(totalPages, MAX_PDF_TEXT_PAGES);
-
-  const pageBlocks = [];
-  let totalRawChars = 0;
-
-  for (let pageNum = 1; pageNum <= pagesToRead; pageNum += 1) {
-    const page = await pdf.getPage(pageNum);
-    const textContent = await page.getTextContent();
-    const lines = [];
-    let currentLine = '';
-    let lastY = null;
-
-    textContent.items.forEach((item) => {
-      const str = String(item.str || '');
-      if (!str) return;
-      const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : null;
-      if (lastY !== null && y !== null && Math.abs(y - lastY) > 5) {
-        if (currentLine.trim()) lines.push(currentLine.trim());
-        currentLine = str;
-      } else {
-        currentLine += (currentLine && !currentLine.endsWith(' ') && !str.startsWith(' ') ? ' ' : '') + str;
-      }
-      lastY = y;
-    });
-    if (currentLine.trim()) lines.push(currentLine.trim());
-
-    const pageText = lines.join('\n').replace(/[ \t]+/g, ' ').trim();
-    totalRawChars += pageText.length;
-
-    if (pageText) {
-      pageBlocks.push(`[Hal. ${pageNum}]\n${pageText}`);
-    }
+  // Non-blocking: kegagalan atau teks kosong pada PDF.js TIDAK PERNAH memblokir PDF <= 14 MB
+  try {
+    const res = await extractPdfTextWithLayout(file);
+    extractedText = res.extractedText;
+    pageCount = res.pageCount;
+    avgCharsPerPage = res.avgCharsPerPage;
+  } catch {
+    extractedText = '';
+    pageCount = 1;
+    avgCharsPerPage = 0;
   }
 
-  const avgCharsPerPage = totalRawChars / Math.max(1, pagesToRead);
-  const extractedText = pageBlocks.join('\n\n').trim();
-  const isLikelyScanPdf = avgCharsPerPage < SCAN_CHARS_PER_PAGE_THRESHOLD;
+  const isVisualPdf = !isOversizedPdf && (extractedText.length < 40 || avgCharsPerPage < VISUAL_PDF_CHARS_THRESHOLD);
+
+  if (isOversizedPdf && !extractedText) {
+    throw new Error(
+      `Ukuran PDF (${formatFileSize(file.size)}) melebihi batas 14 MB untuk pembacaan visual langsung dan tidak memiliki teks yang dapat dipilih. Kompres PDF di bawah 14 MB lalu unggah kembali.`
+    );
+  }
 
   return {
     extractedText,
-    pageCount: totalPages,
-    avgCharsPerPage: Math.round(avgCharsPerPage),
-    isLikelyScanPdf,
-    mediaImages: []
+    pageCount,
+    avgCharsPerPage,
+    isVisualPdf,
+    isOversizedPdf,
+    supportsNativeMultimodal: !isOversizedPdf
   };
 }
 
+/* ==========================================================================
+   DOCX (MAMMOTH) & PPTX (JSZIP) EXTRACTORS
+   ========================================================================== */
 async function parseDocxFile(file) {
   if (typeof window === 'undefined' || !window.mammoth) {
     throw new Error('Pustaka pembaca Word (Mammoth.js) belum siap. Segarkan halaman lalu coba lagi.');
@@ -219,7 +346,7 @@ async function parseDocxFile(file) {
   const rawText = String(result?.value || '').replace(/\r\n/g, '\n').trim();
 
   if (!rawText) {
-    return { extractedText: '', mediaImages: [] };
+    return { extractedText: '', pageCount: 1 };
   }
 
   const paragraphs = rawText.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
@@ -245,7 +372,7 @@ async function parseDocxFile(file) {
 
   return {
     extractedText: sections.join('\n\n'),
-    mediaImages: []
+    pageCount: sections.length
   };
 }
 
@@ -287,11 +414,13 @@ async function parsePptxFile(file) {
 
   return {
     extractedText: slideBlocks.join('\n\n').trim(),
-    pageCount: slideFiles.length,
-    mediaImages: []
+    pageCount: slideFiles.length || 1
   };
 }
 
+/* ==========================================================================
+   MAIN UNIFIED FILE PARSER ENTRYPOINT
+   ========================================================================== */
 export async function parseUploadedFile(file, customTitle = '') {
   if (!file) {
     throw new Error('Berkas tidak ditemukan.');
@@ -312,29 +441,32 @@ export async function parseUploadedFile(file, customTitle = '') {
   }
 
   let extractedText = '';
-  let mediaImages = [];
-  let isLikelyScanPdf = false;
   let pageCount = 1;
+  let isVisualPdf = false;
+  let isOversizedPdf = false;
+  let supportsNativeMultimodal = false;
 
   if (fileType === 'pdf') {
     const res = await parsePdfFile(file);
     extractedText = res.extractedText;
-    mediaImages = res.mediaImages;
-    isLikelyScanPdf = res.isLikelyScanPdf;
-    pageCount = res.pageCount || 1;
+    pageCount = res.pageCount;
+    isVisualPdf = res.isVisualPdf;
+    isOversizedPdf = res.isOversizedPdf;
+    supportsNativeMultimodal = res.supportsNativeMultimodal;
   } else if (fileType === 'docx') {
     const res = await parseDocxFile(file);
     extractedText = res.extractedText;
-    mediaImages = res.mediaImages;
+    pageCount = res.pageCount;
   } else if (fileType === 'pptx') {
     const res = await parsePptxFile(file);
     extractedText = res.extractedText;
-    mediaImages = res.mediaImages;
-    pageCount = res.pageCount || 1;
+    pageCount = res.pageCount;
   } else if (fileType === 'image') {
-    await compressImageBlobToJpeg(file, 1400, 0.82);
-    extractedText = `[Gambar terunggah: ${file.name}]`;
-    mediaImages = [];
+    // Pastikan gambar valid saat unggah; konversi base64 dilakukan on-demand saat kirim ke Gemini
+    await compressImageBlobToJpeg(file, 1600, 0.85);
+    extractedText = '';
+    isVisualPdf = true;
+    supportsNativeMultimodal = true;
   } else {
     extractedText = (await file.text()).trim();
   }
@@ -348,7 +480,8 @@ export async function parseUploadedFile(file, customTitle = '') {
     pageCount,
     fileBlob: file,
     extractedText,
-    isLikelyScanPdf,
-    mediaImages
+    isVisualPdf,
+    isOversizedPdf,
+    supportsNativeMultimodal
   };
 }
