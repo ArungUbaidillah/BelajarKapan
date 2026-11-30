@@ -19,7 +19,7 @@ import { showToast } from './ui.js';
 /* ==========================================================================
    KONFIGURASI CLOUDFLARE WORKER PROXY (TEMPEL URL WORKER GEMINI ANDA DI SINI)
    ========================================================================== */
-export const GEMINI_PROXY_URL = 'https://belajar-kapan-gemini.GANTI-SUBDOMAIN-ANDA.workers.dev';
+export const GEMINI_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev/';
 
 export const GEMINI_DIRECT_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 export const DEFAULT_PRIMARY_MODEL = 'gemini-2.5-flash';
