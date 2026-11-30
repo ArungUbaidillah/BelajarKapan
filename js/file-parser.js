@@ -1,436 +1,386 @@
 /* ==========================================================================
-   MULTI-FORMAT DOCUMENT INGESTION & PREVIEW ENGINE
-   PDF (Multimodal + PDF.js preview), DOCX (Mammoth + JSZip media),
-   PPTX (Ordered slide XML + JSZip media), Images, TXT/MD/CSV
+   BELAJAR KAPAN: GROQ-OPTIMIZED MULTIMODAL DOCUMENT & IMAGE PARSER
+   - PDF (.pdf): PDF.js page-by-page text extraction with [Hal. X] markers
+     + Auto-Vision Fallback when average text/page < 80 chars (scan/formula PDF)
+     rendering compressed JPEG pages (maxWidth 1400px, quality 0.8)
+   - Images (.png/.jpg/.jpeg/.webp): Auto canvas resize & JPEG compression
+     (< 3 MB base64 safe for Groq Vision API)
+   - DOCX (.docx): Mammoth clean text extraction with [Bagian X] markers
+   - PPTX (.pptx): JSZip ordered slide XML extraction with [Slide X] markers
+   - TXT / MD / CSV: Direct UTF-8 reading
    ========================================================================== */
 
-const MAX_EXTRACTED_MEDIA_IMAGES = 8;
-const MAX_MEDIA_DIMENSION = 1280;
-const SUPPORTED_EXT = ['pdf', 'docx', 'pptx', 'png', 'jpg', 'jpeg', 'webp', 'txt', 'md', 'csv'];
-
-const activeObjectUrls = new Set();
-let pdfWorkerConfigured = false;
-let currentPdfDoc = null;
-let currentPdfPage = 1;
-
-function configurePdfWorker() {
-  if (pdfWorkerConfigured) return;
-  if (window.pdfjsLib && window.pdfjsLib.GlobalWorkerOptions) {
-    window.pdfjsLib.GlobalWorkerOptions.workerSrc =
-      'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
-    pdfWorkerConfigured = true;
-  }
-}
+const PDF_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+const MAX_PDF_TEXT_PAGES = 120;
+const MAX_PDF_VISION_PAGES = 16;   // Batas wajar halaman PDF scan untuk ekstraksi Vision bertahap (4 gambar/request)
+const SCAN_CHARS_PER_PAGE_THRESHOLD = 80;
+const MAX_IMAGE_BASE64_BYTES = 2.8 * 1024 * 1024; // Margin aman di bawah 3 MB
 
 export function formatFileSize(bytes) {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
-  const units = ['B', 'KB', 'MB', 'GB'];
-  let val = bytes;
-  let idx = 0;
-  while (val >= 1024 && idx < units.length - 1) {
-    val /= 1024;
-    idx += 1;
-  }
-  return `${val.toFixed(idx === 0 ? 0 : 1)} ${units[idx]}`;
-}
-
-export function getFileExtension(fileName) {
-  const parts = String(fileName || '').toLowerCase().split('.');
-  return parts.length > 1 ? parts.pop() : '';
-}
-
-export function detectFileCategory(file) {
-  const ext = getFileExtension(file.name);
-  const mime = (file.type || '').toLowerCase();
-
-  if (ext === 'pdf' || mime === 'application/pdf') return 'pdf';
-  if (ext === 'docx' || mime.includes('wordprocessingml')) return 'docx';
-  if (ext === 'pptx' || mime.includes('presentationml')) return 'pptx';
-  if (['png', 'jpg', 'jpeg', 'webp'].includes(ext) || mime.startsWith('image/')) return 'image';
-  if (['txt', 'md', 'csv'].includes(ext) || mime.startsWith('text/')) return 'text';
-  return 'unsupported';
+  const num = Number(bytes || 0);
+  if (num < 1024) return `${num} B`;
+  if (num < 1024 * 1024) return `${(num / 1024).toFixed(1)} KB`;
+  return `${(num / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export function blobToBase64(blob) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const result = String(reader.result || '');
-      const commaIndex = result.indexOf(',');
-      resolve(commaIndex >= 0 ? result.slice(commaIndex + 1) : result);
+    reader.onloadend = () => {
+      const res = String(reader.result || '');
+      const commaIdx = res.indexOf(',');
+      resolve(commaIdx !== -1 ? res.slice(commaIdx + 1) : res);
     };
-    reader.onerror = () => reject(new Error('Gagal mengonversi berkas ke base64.'));
+    reader.onerror = () => reject(new Error('Gagal membaca berkas biner.'));
     reader.readAsDataURL(blob);
   });
 }
 
-export function blobToDataUrl(blob) {
+function getFileExtension(fileName) {
+  const parts = String(fileName || '').toLowerCase().split('.');
+  return parts.length > 1 ? parts.pop() : '';
+}
+
+function stripExtension(fileName) {
+  return String(fileName || 'Dokumen').replace(/\.[^.]+$/, '').trim() || 'Dokumen';
+}
+
+function ensurePdfJsWorker() {
+  if (typeof window !== 'undefined' && window.pdfjsLib && !window.pdfjsLib.GlobalWorkerOptions.workerSrc) {
+    window.pdfjsLib.GlobalWorkerOptions.workerSrc = PDF_WORKER_URL;
+  }
+}
+
+/* ==========================================================================
+   IMAGE COMPRESSOR VIA CANVAS (GUARANTEED < 3 MB BASE64 FOR GROQ VISION)
+   ========================================================================== */
+function loadImageFromBlob(blob) {
   return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Gagal membaca gambar.'));
-    reader.readAsDataURL(blob);
-  });
-}
-
-async function compressImageBlob(blob, maxDim = MAX_MEDIA_DIMENSION, quality = 0.86) {
-  const dataUrl = await blobToDataUrl(blob);
-  return new Promise((resolve) => {
+    const url = URL.createObjectURL(blob);
     const img = new Image();
     img.onload = () => {
-      const { naturalWidth: w, naturalHeight: h } = img;
-      if (w <= maxDim && h <= maxDim && blob.size <= 1.8 * 1024 * 1024) {
-        const mime = blob.type && blob.type.startsWith('image/') ? blob.type : 'image/jpeg';
-        resolve({
-          mimeType: mime,
-          base64: dataUrl.split(',')[1],
-          dataUrl
-        });
-        return;
-      }
-
-      const scale = Math.min(1, maxDim / Math.max(w, h));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(w * scale));
-      canvas.height = Math.max(1, Math.round(h * scale));
-      const ctx = canvas.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-
-      const outDataUrl = canvas.toDataURL('image/jpeg', quality);
-      resolve({
-        mimeType: 'image/jpeg',
-        base64: outDataUrl.split(',')[1],
-        dataUrl: outDataUrl
-      });
+      URL.revokeObjectURL(url);
+      resolve(img);
     };
     img.onerror = () => {
-      resolve({
-        mimeType: blob.type || 'image/png',
-        base64: dataUrl.split(',')[1],
-        dataUrl
-      });
+      URL.revokeObjectURL(url);
+      reject(new Error('Gagal memuat gambar untuk kompresi.'));
     };
-    img.src = dataUrl;
+    img.src = url;
   });
 }
 
-async function extractZipMediaImages(zip, folderPrefix) {
-  const mediaEntries = [];
-  zip.forEach((relativePath, zipEntry) => {
-    if (zipEntry.dir) return;
-    if (!relativePath.startsWith(folderPrefix)) return;
-    const ext = getFileExtension(relativePath);
-    if (['png', 'jpg', 'jpeg', 'webp'].includes(ext)) {
-      mediaEntries.push({ path: relativePath, entry: zipEntry, ext });
-    }
-  });
+export async function compressImageBlobToJpeg(blob, maxWidth = 1400, quality = 0.82) {
+  const img = await loadImageFromBlob(blob);
+  let targetWidth = img.naturalWidth || img.width || 1200;
+  let targetHeight = img.naturalHeight || img.height || 900;
 
-  mediaEntries.sort((a, b) => a.path.localeCompare(b.path, undefined, { numeric: true }));
-
-  const images = [];
-  for (const item of mediaEntries.slice(0, MAX_EXTRACTED_MEDIA_IMAGES)) {
-    try {
-      const mime = item.ext === 'png' ? 'image/png' : item.ext === 'webp' ? 'image/webp' : 'image/jpeg';
-      const rawBytes = await item.entry.async('uint8array');
-      if (rawBytes.byteLength < 1500) continue; // Lewati ikon kecil/ornamen < 1.5 KB
-      const blob = new Blob([rawBytes], { type: mime });
-      const compressed = await compressImageBlob(blob);
-      images.push({
-        name: item.path.split('/').pop(),
-        mimeType: compressed.mimeType,
-        base64: compressed.base64
-      });
-    } catch {
-      // Abaikan satu gambar rusak agar ekstraksi dokumen tetap berlanjut
-    }
-  }
-  return images;
-}
-
-async function parseDocx(file) {
-  if (!window.mammoth || !window.JSZip) {
-    throw new Error('Pustaka pembaca DOCX (Mammoth/JSZip) belum selesai dimuat. Muat ulang halaman.');
+  if (targetWidth > maxWidth) {
+    const ratio = maxWidth / targetWidth;
+    targetWidth = Math.round(targetWidth * ratio);
+    targetHeight = Math.round(targetHeight * ratio);
   }
 
-  const arrayBuffer = await file.arrayBuffer();
-  const textResult = await window.mammoth.extractRawText({ arrayBuffer });
-  const rawText = (textResult.value || '').trim();
+  let currentQuality = quality;
+  let base64 = '';
 
-  const paragraphs = rawText
-    .split(/\n{2,}/)
-    .map((p) => p.trim())
-    .filter(Boolean);
+  for (let attempt = 0; attempt < 4; attempt += 1) {
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, targetWidth);
+    canvas.height = Math.max(1, targetHeight);
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-  const structuredText = paragraphs
-    .map((p, idx) => `[Bagian ${idx + 1}]\n${p}`)
-    .join('\n\n');
+    const dataUrl = canvas.toDataURL('image/jpeg', currentQuality);
+    base64 = dataUrl.split(',')[1] || '';
 
-  const zip = await window.JSZip.loadAsync(arrayBuffer);
-  const mediaImages = await extractZipMediaImages(zip, 'word/media/');
+    if (base64.length <= MAX_IMAGE_BASE64_BYTES) {
+      break;
+    }
+    targetWidth = Math.round(targetWidth * 0.8);
+    targetHeight = Math.round(targetHeight * 0.8);
+    currentQuality = Math.max(0.55, currentQuality - 0.1);
+  }
 
   return {
-    extractedText: structuredText || 'Dokumen Word ini terutama berisi gambar atau diagram.',
-    mediaImages
-  };
-}
-
-async function parsePptx(file) {
-  if (!window.JSZip) {
-    throw new Error('Pustaka pembaca PPTX (JSZip) belum selesai dimuat. Muat ulang halaman.');
-  }
-
-  const arrayBuffer = await file.arrayBuffer();
-  const zip = await window.JSZip.loadAsync(arrayBuffer);
-
-  const slideFiles = [];
-  zip.forEach((relativePath, entry) => {
-    const match = relativePath.match(/^ppt\/slides\/slide(\d+)\.xml$/i);
-    if (match && !entry.dir) {
-      slideFiles.push({ slideNum: Number(match[1]), entry });
-    }
-  });
-
-  slideFiles.sort((a, b) => a.slideNum - b.slideNum);
-
-  const parser = new DOMParser();
-  const slideBlocks = [];
-
-  for (const slide of slideFiles) {
-    const xmlStr = await slide.entry.async('string');
-    const xmlDoc = parser.parseFromString(xmlStr, 'application/xml');
-    const paragraphs = Array.from(xmlDoc.getElementsByTagName('a:p'));
-    const lines = [];
-
-    for (const pNode of paragraphs) {
-      const textNodes = Array.from(pNode.getElementsByTagName('a:t'));
-      const line = textNodes.map((n) => n.textContent || '').join('').trim();
-      if (line) lines.push(line);
-    }
-
-    const slideBody = lines.length ? lines.join('\n') : '(Slide berisi visual atau diagram)';
-    slideBlocks.push(`[Slide ${slide.slideNum}]\n${slideBody}`);
-  }
-
-  const mediaImages = await extractZipMediaImages(zip, 'ppt/media/');
-
-  return {
-    extractedText: slideBlocks.join('\n\n') || 'Presentasi tidak memiliki teks yang dapat dibaca langsung.',
-    mediaImages
-  };
-}
-
-async function extractPdfLightText(file) {
-  // Ekstraksi ringan opsional untuk pencarian lokal & cadangan saat backup JSON tanpa biner besar
-  if (!window.pdfjsLib) return '';
-  try {
-    configurePdfWorker();
-    const arrayBuffer = await file.arrayBuffer();
-    const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
-    const maxPages = Math.min(pdf.numPages, 35);
-    const pages = [];
-
-    for (let i = 1; i <= maxPages; i += 1) {
-      const page = await pdf.getPage(i);
-      const content = await page.getTextContent();
-      const text = content.items.map((item) => item.str || '').join(' ').replace(/\s+/g, ' ').trim();
-      if (text) {
-        pages.push(`[Hal. ${i}] ${text}`);
-      }
-    }
-    return pages.join('\n\n');
-  } catch {
-    return '';
-  }
-}
-
-export async function parseUploadedFile(file, customTitle = '') {
-  if (!file) {
-    throw new Error('Pilih berkas materi terlebih dahulu.');
-  }
-
-  const category = detectFileCategory(file);
-  if (category === 'unsupported') {
-    throw new Error(`Format berkas tidak didukung. Gunakan: ${SUPPORTED_EXT.join(', ').toUpperCase()}.`);
-  }
-
-  const cleanDefaultTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim();
-  const title = (customTitle || '').trim() || cleanDefaultTitle || file.name;
-
-  const baseDoc = {
-    title,
-    fileName: file.name,
-    mimeType: file.type || inferMimeFromExt(getFileExtension(file.name)),
-    fileType: category,
-    fileSize: file.size,
-    fileBlob: file,
-    extractedText: '',
-    mediaImages: [],
-    geminiFileUri: null,
-    geminiFileExpiry: 0
-  };
-
-  if (category === 'pdf') {
-    baseDoc.mimeType = 'application/pdf';
-    baseDoc.extractedText = await extractPdfLightText(file);
-    return baseDoc;
-  }
-
-  if (category === 'image') {
-    const compressed = await compressImageBlob(file, 2048, 0.9);
-    baseDoc.mimeType = compressed.mimeType;
-    baseDoc.mediaImages = [
-      {
-        name: file.name,
-        mimeType: compressed.mimeType,
-        base64: compressed.base64
-      }
-    ];
-    return baseDoc;
-  }
-
-  if (category === 'docx') {
-    const parsed = await parseDocx(file);
-    baseDoc.extractedText = parsed.extractedText;
-    baseDoc.mediaImages = parsed.mediaImages;
-    return baseDoc;
-  }
-
-  if (category === 'pptx') {
-    const parsed = await parsePptx(file);
-    baseDoc.extractedText = parsed.extractedText;
-    baseDoc.mediaImages = parsed.mediaImages;
-    return baseDoc;
-  }
-
-  // TXT / MD / CSV
-  const textContent = await file.text();
-  if (!textContent.trim()) {
-    throw new Error('Berkas teks kosong dan tidak memiliki materi untuk diproses.');
-  }
-  baseDoc.extractedText = textContent.trim();
-  return baseDoc;
-}
-
-function inferMimeFromExt(ext) {
-  const map = {
-    pdf: 'application/pdf',
-    docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
-    png: 'image/png',
-    jpg: 'image/jpeg',
-    jpeg: 'image/jpeg',
-    webp: 'image/webp',
-    txt: 'text/plain',
-    md: 'text/markdown',
-    csv: 'text/csv'
-  };
-  return map[ext] || 'application/octet-stream';
-}
-
-export async function prepareImageForChat(file) {
-  if (!file || !file.type.startsWith('image/')) {
-    throw new Error('Lampiran chat hanya menerima berkas gambar (PNG, JPG, WebP).');
-  }
-  const compressed = await compressImageBlob(file, 1600, 0.88);
-  return {
-    fileName: file.name,
-    mimeType: compressed.mimeType,
-    base64: compressed.base64,
-    dataUrl: compressed.dataUrl
+    mimeType: 'image/jpeg',
+    base64,
+    width: targetWidth,
+    height: targetHeight
   };
 }
 
 /* ==========================================================================
-   DOCUMENT PREVIEW RENDERER (WITH RESOURCE CLEANUP)
+   PDF.JS HYBRID EXTRACTOR (TEXT + AUTO-VISION CANVAS JPEG FOR SCANS)
    ========================================================================== */
+export async function renderPdfPagesToJpeg(blob, options = {}) {
+  const {
+    maxPages = MAX_PDF_VISION_PAGES,
+    maxWidth = 1400,
+    quality = 0.8
+  } = options;
 
-export function revokePreviewUrls() {
-  for (const url of activeObjectUrls) {
-    URL.revokeObjectURL(url);
+  if (typeof window === 'undefined' || !window.pdfjsLib) {
+    return [];
   }
-  activeObjectUrls.clear();
-  currentPdfDoc = null;
-  currentPdfPage = 1;
+  ensurePdfJsWorker();
+
+  const arrayBuffer = await blob.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const pageLimit = Math.min(pdf.numPages, maxPages);
+  const rendered = [];
+
+  for (let pageNum = 1; pageNum <= pageLimit; pageNum += 1) {
+    const page = await pdf.getPage(pageNum);
+    const baseViewport = page.getViewport({ scale: 1 });
+    const scale = Math.min(2.0, maxWidth / Math.max(1, baseViewport.width));
+    const viewport = page.getViewport({ scale });
+
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(viewport.width));
+    canvas.height = Math.max(1, Math.round(viewport.height));
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    await page.render({ canvasContext: ctx, viewport }).promise;
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    const base64 = dataUrl.split(',')[1] || '';
+
+    if (base64) {
+      rendered.push({
+        pageNumber: pageNum,
+        label: `Hal. ${pageNum}`,
+        mimeType: 'image/jpeg',
+        base64
+      });
+    }
+  }
+
+  return rendered;
 }
 
-async function renderCurrentPdfPage(canvas, indicatorEl) {
-  if (!currentPdfDoc) return;
-  const page = await currentPdfDoc.getPage(currentPdfPage);
-  const viewport = page.getViewport({ scale: 1.35 });
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  const ctx = canvas.getContext('2d');
-  await page.render({ canvasContext: ctx, viewport }).promise;
-  if (indicatorEl) {
-    indicatorEl.textContent = `${currentPdfPage} / ${currentPdfDoc.numPages}`;
+async function parsePdfFile(file) {
+  if (typeof window === 'undefined' || !window.pdfjsLib) {
+    throw new Error('Pustaka PDF.js belum siap dimuat. Segarkan halaman lalu coba unggah kembali.');
   }
+  ensurePdfJsWorker();
+
+  const arrayBuffer = await file.arrayBuffer();
+  const pdf = await window.pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+  const totalPages = pdf.numPages;
+  const pagesToRead = Math.min(totalPages, MAX_PDF_TEXT_PAGES);
+
+  const pageBlocks = [];
+  let totalRawChars = 0;
+
+  for (let pageNum = 1; pageNum <= pagesToRead; pageNum += 1) {
+    const page = await pdf.getPage(pageNum);
+    const textContent = await page.getTextContent();
+    const lines = [];
+    let currentLine = '';
+    let lastY = null;
+
+    textContent.items.forEach((item) => {
+      const str = String(item.str || '');
+      if (!str) return;
+      const y = Array.isArray(item.transform) ? Math.round(item.transform[5]) : null;
+      if (lastY !== null && y !== null && Math.abs(y - lastY) > 5) {
+        if (currentLine.trim()) lines.push(currentLine.trim());
+        currentLine = str;
+      } else {
+        currentLine += (currentLine && !currentLine.endsWith(' ') && !str.startsWith(' ') ? ' ' : '') + str;
+      }
+      lastY = y;
+    });
+    if (currentLine.trim()) lines.push(currentLine.trim());
+
+    const pageText = lines.join('\n').replace(/[ \t]+/g, ' ').trim();
+    totalRawChars += pageText.length;
+
+    if (pageText) {
+      pageBlocks.push(`[Hal. ${pageNum}]\n${pageText}`);
+    }
+  }
+
+  const avgCharsPerPage = totalRawChars / Math.max(1, pagesToRead);
+  const extractedText = pageBlocks.join('\n\n').trim();
+  const needsVisionExtraction = avgCharsPerPage < SCAN_CHARS_PER_PAGE_THRESHOLD;
+
+  let visionPages = [];
+  if (needsVisionExtraction) {
+    visionPages = await renderPdfPagesToJpeg(file, {
+      maxPages: MAX_PDF_VISION_PAGES,
+      maxWidth: 1400,
+      quality: 0.8
+    });
+  }
+
+  return {
+    extractedText,
+    pageCount: totalPages,
+    avgCharsPerPage: Math.round(avgCharsPerPage),
+    needsVisionExtraction,
+    mediaImages: visionPages
+  };
 }
 
-export async function renderDocumentPreview(doc, containerEl, pdfControlsEl, indicatorEl) {
-  revokePreviewUrls();
-  containerEl.innerHTML = '';
-  pdfControlsEl.hidden = true;
+/* ==========================================================================
+   DOCX (MAMMOTH) & PPTX (JSZIP) EXTRACTORS
+   ========================================================================== */
+async function parseDocxFile(file) {
+  if (typeof window === 'undefined' || !window.mammoth) {
+    throw new Error('Pustaka pembaca Word (Mammoth.js) belum siap. Segarkan halaman lalu coba lagi.');
+  }
 
-  if (!doc) return;
+  const arrayBuffer = await file.arrayBuffer();
+  const result = await window.mammoth.extractRawText({ arrayBuffer });
+  const rawText = String(result?.value || '').replace(/\r\n/g, '\n').trim();
 
-  if (doc.fileType === 'image') {
-    let imgSrc = '';
-    if (doc.fileBlob instanceof Blob) {
-      imgSrc = URL.createObjectURL(doc.fileBlob);
-      activeObjectUrls.add(imgSrc);
-    } else if (doc.mediaImages && doc.mediaImages[0]) {
-      imgSrc = `data:${doc.mediaImages[0].mimeType};base64,${doc.mediaImages[0].base64}`;
+  if (!rawText) {
+    return { extractedText: '', mediaImages: [] };
+  }
+
+  // Bagi paragraf panjang ke penanda [Bagian X] agar sitasi tetap presisi
+  const paragraphs = rawText.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
+  const sections = [];
+  let currentChunk = [];
+  let currentLen = 0;
+  let sectionNo = 1;
+
+  paragraphs.forEach((p) => {
+    if (currentLen + p.length > 2600 && currentChunk.length > 0) {
+      sections.push(`[Bagian ${sectionNo}]\n${currentChunk.join('\n\n')}`);
+      sectionNo += 1;
+      currentChunk = [p];
+      currentLen = p.length;
+    } else {
+      currentChunk.push(p);
+      currentLen += p.length;
     }
+  });
+  if (currentChunk.length > 0) {
+    sections.push(`[Bagian ${sectionNo}]\n${currentChunk.join('\n\n')}`);
+  }
 
-    if (imgSrc) {
-      const img = document.createElement('img');
-      img.src = imgSrc;
-      img.alt = `Pratinjau gambar ${doc.title}`;
-      img.className = 'preview-media-img';
-      containerEl.appendChild(img);
-      return;
+  return {
+    extractedText: sections.join('\n\n'),
+    mediaImages: []
+  };
+}
+
+async function parsePptxFile(file) {
+  if (typeof window === 'undefined' || !window.JSZip) {
+    throw new Error('Pustaka pembaca PowerPoint (JSZip) belum siap. Segarkan halaman lalu coba lagi.');
+  }
+
+  const arrayBuffer = await file.arrayBuffer();
+  const zip = await window.JSZip.loadAsync(arrayBuffer);
+
+  const slideFiles = Object.keys(zip.files)
+    .filter((name) => /^ppt\/slides\/slide\d+\.xml$/i.test(name))
+    .sort((a, b) => {
+      const numA = Number(a.match(/slide(\d+)\.xml/i)?.[1] || 0);
+      const numB = Number(b.match(/slide(\d+)\.xml/i)?.[1] || 0);
+      return numA - numB;
+    });
+
+  const parser = new DOMParser();
+  const slideBlocks = [];
+
+  for (let i = 0; i < slideFiles.length; i += 1) {
+    const xmlStr = await zip.files[slideFiles[i]].async('string');
+    const xmlDoc = parser.parseFromString(xmlStr, 'application/xml');
+    const paragraphs = Array.from(xmlDoc.getElementsByTagName('a:p'));
+    const lines = [];
+
+    paragraphs.forEach((pNode) => {
+      const textNodes = Array.from(pNode.getElementsByTagName('a:t'));
+      const line = textNodes.map((n) => n.textContent || '').join('').trim();
+      if (line) lines.push(line);
+    });
+
+    if (lines.length) {
+      slideBlocks.push(`[Slide ${i + 1}]\n${lines.join('\n')}`);
     }
   }
 
-  if (doc.fileType === 'pdf' && doc.fileBlob instanceof Blob && window.pdfjsLib) {
-    try {
-      configurePdfWorker();
-      const buffer = await doc.fileBlob.arrayBuffer();
-      currentPdfDoc = await window.pdfjsLib.getDocument({ data: buffer }).promise;
-      currentPdfPage = 1;
+  return {
+    extractedText: slideBlocks.join('\n\n').trim(),
+    pageCount: slideFiles.length,
+    mediaImages: []
+  };
+}
 
-      const canvas = document.createElement('canvas');
-      canvas.className = 'preview-pdf-canvas';
-      canvas.id = 'activePdfPreviewCanvas';
-      containerEl.appendChild(canvas);
-
-      pdfControlsEl.hidden = false;
-      await renderCurrentPdfPage(canvas, indicatorEl);
-      return;
-    } catch {
-      // Jatuh ke pratinjau teks bila PDF tidak bisa dirender PDF.js
-    }
+/* ==========================================================================
+   MAIN UNIFIED FILE PARSER ENTRYPOINT
+   ========================================================================== */
+export async function parseUploadedFile(file, customTitle = '') {
+  if (!file) {
+    throw new Error('Berkas tidak ditemukan.');
   }
 
-  const box = document.createElement('div');
-  box.className = 'preview-text-box';
-  if (doc.extractedText) {
-    box.textContent = doc.extractedText.slice(0, 12000) + (doc.extractedText.length > 12000 ? '\n\n... (dipotong untuk pratinjau cepat)' : '');
+  const ext = getFileExtension(file.name);
+  const title = String(customTitle || '').trim() || stripExtension(file.name);
+  const mime = file.type || '';
+
+  let fileType = 'text';
+  if (ext === 'pdf' || mime === 'application/pdf') fileType = 'pdf';
+  else if (ext === 'docx' || mime.includes('wordprocessingml')) fileType = 'docx';
+  else if (ext === 'pptx' || mime.includes('presentationml')) fileType = 'pptx';
+  else if (['png', 'jpg', 'jpeg', 'webp'].includes(ext) || mime.startsWith('image/')) fileType = 'image';
+  else if (['txt', 'md', 'csv'].includes(ext) || mime.startsWith('text/')) fileType = 'text';
+  else {
+    throw new Error(`Format ".${ext || 'tidak dikenal'}" belum didukung. Gunakan PDF, DOCX, PPTX, PNG/JPG, atau TXT/MD.`);
+  }
+
+  let extractedText = '';
+  let mediaImages = [];
+  let needsVisionExtraction = false;
+  let pageCount = 1;
+
+  if (fileType === 'pdf') {
+    const res = await parsePdfFile(file);
+    extractedText = res.extractedText;
+    mediaImages = res.mediaImages;
+    needsVisionExtraction = res.needsVisionExtraction;
+    pageCount = res.pageCount || 1;
+  } else if (fileType === 'docx') {
+    const res = await parseDocxFile(file);
+    extractedText = res.extractedText;
+    mediaImages = res.mediaImages;
+  } else if (fileType === 'pptx') {
+    const res = await parsePptxFile(file);
+    extractedText = res.extractedText;
+    mediaImages = res.mediaImages;
+    pageCount = res.pageCount || 1;
+  } else if (fileType === 'image') {
+    const compressed = await compressImageBlobToJpeg(file, 1400, 0.82);
+    mediaImages = [
+      {
+        pageNumber: 1,
+        label: 'Gambar',
+        mimeType: compressed.mimeType,
+        base64: compressed.base64
+      }
+    ];
+    needsVisionExtraction = true;
   } else {
-    box.textContent = 'Pratinjau visual berkas asli tidak tersedia pada sesi ini (misalnya dari impor cadangan JSON berkas besar), namun seluruh rangkuman dan konteks AI tetap tersimpan lengkap.';
+    extractedText = (await file.text()).trim();
   }
-  containerEl.appendChild(box);
-}
 
-export async function stepPdfPreview(delta, indicatorEl) {
-  if (!currentPdfDoc) return;
-  const nextPage = currentPdfPage + delta;
-  if (nextPage < 1 || nextPage > currentPdfDoc.numPages) return;
-  currentPdfPage = nextPage;
-  const canvas = document.getElementById('activePdfPreviewCanvas');
-  if (canvas) {
-    await renderCurrentPdfPage(canvas, indicatorEl);
-  }
+  return {
+    title,
+    fileName: file.name,
+    fileType,
+    mimeType: mime || (fileType === 'pdf' ? 'application/pdf' : fileType === 'image' ? 'image/jpeg' : 'text/plain'),
+    fileSize: file.size || 0,
+    pageCount,
+    fileBlob: file,
+    extractedText,
+    needsVisionExtraction,
+    mediaImages
+  };
 }
