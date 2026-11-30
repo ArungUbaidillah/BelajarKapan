@@ -1,16 +1,18 @@
 /* ==========================================================================
-   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (DUAL-MODE EDITION)
+   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (MULTI-USER CLOUD EDITION)
    Connects:
-   - Dual-Mode Sidebar Switcher ("Belajar" vs "Persiapan Ujian")
-   - Dynamic Desktop Top Pill Bar & Mobile Bottom Capsule Dock
-   - Interactive Topic Shortcut Chips (Smooth Scroll + Focus Pulse + Drill)
-   - Pinned Note Card per Document (500ms Debounce Auto-Save + AI Injection)
-   - Full Highlight-to-Ask in BOTH Rangkuman & Peta Kisi-Kisi
-   - Tutor AI (Direct/Socratic/Feynman) for Study Documents & Exam Packs
+   - Firebase Auth Gate (Username + Password Virtual Email, No Email UI)
+   - Cloud Firestore Per-User Sync + Real-Time Sync Status Pill
+   - Sidebar Beranda Button + Summary Card Close (x) Button + Clean Home
+   - Dual-Mode Sidebar ("Belajar" vs "Persiapan Ujian") & Dynamic Nav Bars
+   - Groq API via Cloudflare Worker Proxy + Hybrid PDF/Vision Pipeline
+   - Interactive Topic Shortcut Chips, Pinned Note, Highlight-to-Ask & Tutor AI
    ========================================================================== */
 
 import {
   initDB,
+  setActiveUser,
+  onSyncStatusChange,
   getAll,
   getByIndex,
   putItem,
@@ -20,10 +22,16 @@ import {
   generateId,
   getSettings,
   saveSettings,
+  loadCloudPreferences,
   exportAllData,
   importAllData
 } from './db.js';
-import { parseUploadedFile, blobToBase64, formatFileSize } from './file-parser.js';
+import { createAuthGateController, signOutUser } from './auth.js';
+import {
+  parseUploadedFile,
+  compressImageBlobToJpeg,
+  formatFileSize
+} from './file-parser.js';
 import {
   escapeHtml,
   normalizeForMatch,
@@ -32,6 +40,7 @@ import {
   enhanceRenderedContainer
 } from './renderer.js';
 import {
+  getGroqConnectionInfo,
   testApiConnection,
   generateDocumentSummary,
   sendTutorMessage
@@ -45,6 +54,7 @@ import {
   positionSlidingIndicator,
   initSpotlightEffects,
   scrambleHeroText,
+  stopHeroScramble,
   openModal,
   closeModal,
   initModalHandlers,
@@ -62,12 +72,14 @@ const CHAT_MODE_HINTS = {
 };
 
 const HERO_SCRAMBLE_PHRASES = [
-  'Belajar apa hari ini?',
-  'Mau belajar kapan woi'
+  'Mau belajar kapan woi',
+  'Belajar apa hari ini?'
 ];
 
 const state = {
-  appMode: 'study', // 'study' | 'exam-prep'
+  uid: null,
+  username: '',
+  appMode: 'study',
   activeView: 'summary',
   subjects: [],
   documents: [],
@@ -112,8 +124,15 @@ const mobileDockIndicator = document.getElementById('mobileDockIndicator');
 
 const sidebarModeToggle = document.getElementById('sidebarModeToggle');
 const sidebarModeIndicator = document.getElementById('sidebarModeIndicator');
+const btnSidebarHome = document.getElementById('btnSidebarHome');
 const sidebarStudyPane = document.getElementById('sidebarStudyPane');
 const sidebarExamPane = document.getElementById('sidebarExamPane');
+
+const userAvatarInitial = document.getElementById('userAvatarInitial');
+const userAccountHandle = document.getElementById('userAccountHandle');
+const syncStatusDot = document.getElementById('syncStatusDot');
+const syncStatusLabel = document.getElementById('syncStatusLabel');
+const settingsAccountSummary = document.getElementById('settingsAccountSummary');
 
 const subjectListEl = document.getElementById('subjectList');
 const documentListEl = document.getElementById('documentList');
@@ -147,7 +166,7 @@ const chatImageFileName = document.getElementById('chatImageFileName');
 const highlightPopover = document.getElementById('highlightPopover');
 
 /* ==========================================================================
-   HELPERS
+   HELPERS & ACCOUNT UI SYNC
    ========================================================================== */
 function getActiveDoc() {
   if (!state.activeDocId) return null;
@@ -176,6 +195,110 @@ function closeAllDrawers() {
   chatPanel?.classList.remove('is-open');
   if (sidebarBackdrop) sidebarBackdrop.hidden = true;
   if (chatBackdrop) chatBackdrop.hidden = true;
+}
+
+function updateUserAccountPill() {
+  const uname = state.username || 'pengguna';
+  const initial = uname.charAt(0).toUpperCase() || 'U';
+  if (userAvatarInitial) userAvatarInitial.textContent = initial;
+  if (userAccountHandle) userAccountHandle.textContent = `@${uname}`;
+  if (settingsAccountSummary) {
+    settingsAccountSummary.textContent = `Masuk sebagai @${uname}. Seluruh progres belajar tersimpan permanen di Cloud Firestore.`;
+  }
+}
+
+function updateSyncStatusUI(status) {
+  if (!syncStatusDot || !syncStatusLabel) return;
+  syncStatusDot.classList.remove('is-saved', 'is-syncing', 'is-offline');
+
+  if (status === 'syncing') {
+    syncStatusDot.classList.add('is-syncing');
+    syncStatusLabel.textContent = 'Menyinkronkan...';
+  } else if (status === 'offline') {
+    syncStatusDot.classList.add('is-offline');
+    syncStatusLabel.textContent = 'Offline';
+  } else {
+    syncStatusDot.classList.add('is-saved');
+    syncStatusLabel.textContent = 'Tersimpan';
+  }
+}
+
+function resetInMemoryWorkspaceState() {
+  window.clearTimeout(state.docPinnedNoteTimer);
+  stopHeroScramble();
+  state.uid = null;
+  state.username = '';
+  state.appMode = 'study';
+  state.activeView = 'summary';
+  state.subjects = [];
+  state.documents = [];
+  state.flashcards = [];
+  state.mistakes = [];
+  state.examPacks = [];
+  state.examSources = [];
+  state.selectedSubjectId = 'all';
+  state.docSearchQuery = '';
+  state.activeDocId = null;
+  state.chatHistory = [];
+  state.quotedHighlight = '';
+  state.pendingChatImage = null;
+  state.pendingUploadFile = null;
+  state.pdfDoc = null;
+  state.pdfPageNum = 1;
+  state.docPinnedNoteOpen = false;
+  state.isChatBusy = false;
+
+  if (docSearchInput) docSearchInput.value = '';
+  setHighlightQuote('');
+  clearPendingChatImage();
+  toggleDocumentPreview(true);
+  closeAllDrawers();
+  quizController?.resetSession();
+  examPrepController?.resetState();
+}
+
+/* ==========================================================================
+   CLEAN HOME NAVIGATION (TOMBOL BERANDA & TOMBOL CLOSE x RANGKUMAN)
+   ========================================================================== */
+function syncSidebarHomeButtonState() {
+  if (!btnSidebarHome) return;
+  const isAtHome =
+    state.appMode === 'study' &&
+    state.activeView === 'summary' &&
+    !state.activeDocId;
+
+  btnSidebarHome.classList.toggle('is-active', isAtHome);
+  if (isAtHome) {
+    btnSidebarHome.setAttribute('aria-current', 'page');
+  } else {
+    btnSidebarHome.removeAttribute('aria-current');
+  }
+}
+
+async function goToHome() {
+  if (quizController?.isExamRunning()) {
+    showToast('Selesaikan atau batalkan Simulasi Ujian terlebih dahulu sebelum kembali ke Beranda.', 'error');
+    return;
+  }
+
+  state.activeDocId = null;
+  state.docPinnedNoteOpen = false;
+  toggleDocumentPreview(true);
+
+  state.appMode = 'study';
+  document.documentElement.setAttribute('data-app-mode', 'study');
+  if (sidebarStudyPane) sidebarStudyPane.hidden = false;
+  if (sidebarExamPane) sidebarExamPane.hidden = true;
+
+  navigateView('summary');
+  renderSidebarStudy();
+  syncWorkspaceHeader();
+  syncSidebarHomeButtonState();
+  await refreshChatContextAndHistory();
+
+  if (isMobileViewport()) {
+    closeAllDrawers();
+  }
 }
 
 /* ==========================================================================
@@ -211,7 +334,6 @@ function syncWorkspaceHeader() {
 function syncDynamicNavigationBars() {
   const mode = state.appMode;
 
-  // Desktop Top Capsule Bar
   let activeDesktopBtn = null;
   desktopNavDock?.querySelectorAll('.nav-dock-btn').forEach((btn) => {
     const matchesMode = btn.getAttribute('data-mode-group') === mode;
@@ -229,7 +351,6 @@ function syncDynamicNavigationBars() {
     positionSlidingIndicator(desktopNavDock, activeDesktopBtn, desktopDockIndicator);
   }
 
-  // Mobile Floating Bottom Capsule Dock
   let activeMobileBtn = null;
   mobileNavDock?.querySelectorAll('.mobile-dock-btn').forEach((btn) => {
     const matchesMode = btn.getAttribute('data-mode-group') === mode;
@@ -247,7 +368,6 @@ function syncDynamicNavigationBars() {
     positionSlidingIndicator(mobileNavDock, activeMobileBtn, mobileDockIndicator);
   }
 
-  // Sidebar Mode Switcher Indicator
   let activeSidebarModeBtn = null;
   sidebarModeToggle?.querySelectorAll('[data-app-mode]').forEach((btn) => {
     const isAct = btn.getAttribute('data-app-mode') === mode;
@@ -258,6 +378,8 @@ function syncDynamicNavigationBars() {
   if (activeSidebarModeBtn && sidebarModeIndicator) {
     positionSlidingIndicator(sidebarModeToggle, activeSidebarModeBtn, sidebarModeIndicator);
   }
+
+  syncSidebarHomeButtonState();
 }
 
 function setAppMode(nextMode, targetView = null) {
@@ -296,18 +418,23 @@ function navigateView(viewName, options = {}) {
   });
 
   if (safeView === 'quiz') {
+    stopHeroScramble();
     if (options.forceSubmode) {
       quizController?.setSubmode(options.forceSubmode);
     } else {
       quizController?.renderQuizView();
     }
   } else if (safeView === 'flashcards') {
+    stopHeroScramble();
     flashcardsController?.render?.();
   } else if (safeView === 'mistakes') {
+    stopHeroScramble();
     quizController?.renderMistakesView();
   } else if (safeView === 'exam-map') {
+    stopHeroScramble();
     examPrepController?.renderMapView();
   } else if (safeView === 'exam-sources') {
+    stopHeroScramble();
     examPrepController?.renderSourcesView();
   } else if (safeView === 'summary') {
     renderSummaryView();
@@ -437,7 +564,7 @@ function renderSidebarStudy() {
 }
 
 /* ==========================================================================
-   SUMMARY VIEW (STUDY HUB + PINNED NOTE + INTERACTIVE TOPIC CHIPS)
+   SUMMARY VIEW (CLEAN STUDY HUB HOME + PINNED NOTE + CLOSE x + TOPIC CHIPS)
    ========================================================================== */
 function renderDocPinnedNote(doc) {
   if (!summaryPinnedNoteSlot) return;
@@ -463,7 +590,7 @@ function renderDocPinnedNote(doc) {
       <div class="pinned-note-body" id="docPinnedNoteBody" ${isOpen ? '' : 'hidden'}>
         <label for="docPinnedNoteInput" class="sr-only">Catatan pribadi untuk dokumen ini</label>
         <textarea id="docPinnedNoteInput" class="pinned-note-textarea" placeholder="Tulis bocoran atau penekanan dari guru (contoh: Bagian perbandingan kebijakan dan tahun penting pasti keluar di esai)...">${escapeHtml(noteText)}</textarea>
-        <p class="pinned-note-hint">Disimpan otomatis setiap Anda selesai mengetik dan otomatis dijadikan prioritas saat membuat soal latihan atau berdiskusi dengan Tutor AI.</p>
+        <p class="pinned-note-hint">Disimpan otomatis ke Cloud Firestore dan langsung dijadikan prioritas saat membuat soal latihan atau berdiskusi dengan Tutor AI.</p>
       </div>
     </section>
   `;
@@ -504,18 +631,14 @@ function findBestConceptElementForTopic(topicText) {
 }
 
 function renderStudyHubEmptyState() {
-  const hasApiKey = Boolean((getSettings().apiKey || '').trim());
-
   summaryContainer.innerHTML = `
     <section class="study-hub">
       <div class="hub-header">
         <h2 class="hub-display-title" id="hubHeroTitle">${escapeHtml(HERO_SCRAMBLE_PHRASES[0])}</h2>
-        <p class="hub-subtitle">Unggah PDF rumus sains, slide kuliah, catatan foto, atau masuk ke Mode Persiapan Ujian untuk memetakan kisi-kisi guru dari banyak dokumen sekaligus.</p>
+        <p class="hub-subtitle">Unggah PDF, slide kuliah, atau foto catatan untuk rangkuman bersitasi, latihan soal, dan persiapan ujian berbasis kisi-kisi.</p>
       </div>
 
       <div class="hub-dropzone glass-spotlight" id="hubDropzone" tabindex="0" role="button" aria-label="Seret atau klik untuk mengunggah dokumen belajar">
-        <span class="liquid-ripple-ring ring-1" aria-hidden="true"></span>
-        <span class="liquid-ripple-ring ring-2" aria-hidden="true"></span>
         <span class="hub-dropzone-orb" aria-hidden="true">
           <span class="material-symbols-rounded">cloud_upload</span>
         </span>
@@ -527,36 +650,6 @@ function renderStudyHubEmptyState() {
           <span class="hub-format-chip">PPTX</span>
           <span class="hub-format-chip">PNG / JPG</span>
           <span class="hub-format-chip">TXT / MD</span>
-        </div>
-      </div>
-
-      <div class="hub-strip">
-        <div class="hub-action-card">
-          <div>
-            <div class="hub-card-label">
-              <span class="hub-status-dot ${hasApiKey ? 'is-ready' : ''}"></span>
-              <span>${hasApiKey ? 'AI Siap Digunakan' : 'API Key Belum Diatur'}</span>
-            </div>
-            <h3 class="hub-card-title">${hasApiKey ? 'Koneksi AI Aktif' : 'Hubungkan API Key Gratis'}</h3>
-            <p class="hub-card-desc">${hasApiKey ? 'Anda sudah bisa langsung mengunggah materi belajar atau membuat paket persiapan ujian.' : 'Pasang API Key Groq Gratis (gsk_...), OpenRouter, atau Gemini di menu Pengaturan.'}</p>
-          </div>
-          <div class="hub-card-actions">
-            <button type="button" class="btn ${hasApiKey ? 'btn-glass-subtle' : 'btn-primary'} btn-pill btn-sm" id="btnHubOpenSettings">Buka Pengaturan</button>
-          </div>
-        </div>
-
-        <div class="hub-action-card">
-          <div>
-            <div class="hub-card-label">
-              <span class="material-symbols-rounded" style="font-size: 16px; color: var(--accent);" aria-hidden="true">fact_check</span>
-              <span>Fitur Baru</span>
-            </div>
-            <h3 class="hub-card-title">Mode Persiapan Ujian (Kisi-Kisi)</h3>
-            <p class="hub-card-desc">Unggah 1 file kisi-kisi guru dan banyak file materi sekaligus untuk memetakan rangkuman per nomor kisi-kisi serta cek celah materi.</p>
-          </div>
-          <div class="hub-card-actions">
-            <button type="button" class="btn btn-glass-accent btn-pill btn-sm" id="btnHubSwitchExamPrep">Buka Persiapan Ujian</button>
-          </div>
         </div>
       </div>
     </section>
@@ -571,6 +664,7 @@ function renderStudyHubEmptyState() {
 function renderSummaryView() {
   const doc = getActiveDoc();
   syncWorkspaceHeader();
+  syncSidebarHomeButtonState();
 
   if (!doc) {
     if (summaryToolbar) summaryToolbar.hidden = true;
@@ -580,6 +674,7 @@ function renderSummaryView() {
     return;
   }
 
+  stopHeroScramble();
   if (summaryToolbar) summaryToolbar.hidden = false;
   renderDocPinnedNote(doc);
 
@@ -599,7 +694,10 @@ function renderSummaryView() {
       title: 'Rangkuman Belum Tersedia',
       desc: doc.summaryError || 'Dokumen tersimpan, klik tombol di bawah untuk memproses rangkuman AI.',
       isError: Boolean(doc.summaryError),
-      actionsHtml: `<button type="button" class="btn btn-primary btn-pill" data-summary-action="regenerate">Proses Rangkuman AI</button>`
+      actionsHtml: `
+        <button type="button" class="btn btn-primary btn-pill" data-summary-action="regenerate">Proses Rangkuman AI</button>
+        <button type="button" class="btn btn-glass-subtle btn-pill" data-summary-action="close-home">Kembali ke Beranda</button>
+      `
     });
     return;
   }
@@ -711,10 +809,22 @@ function renderSummaryView() {
 
   summaryContainer.innerHTML = `
     <section class="summary-hero ai-reveal">
-      <div class="summary-meta-row">
-        <span class="meta-chip meta-chip-accent">${escapeHtml(getSubjectName(doc.subjectId))}</span>
-        <span class="meta-chip">${escapeHtml((doc.fileType || 'FILE').toUpperCase())}</span>
-        <span class="meta-chip">${formatFileSize(doc.fileSize || 0)}</span>
+      <div class="summary-hero-top">
+        <div class="summary-meta-row">
+          <span class="meta-chip meta-chip-accent">${escapeHtml(getSubjectName(doc.subjectId))}</span>
+          <span class="meta-chip">${escapeHtml((doc.fileType || 'FILE').toUpperCase())}</span>
+          <span class="meta-chip">${formatFileSize(doc.fileSize || 0)}</span>
+        </div>
+        <button
+          type="button"
+          class="summary-close-btn"
+          id="btnCloseSummaryToHome"
+          data-summary-action="close-home"
+          aria-label="Tutup rangkuman dan kembali ke beranda"
+          title="Kembali ke Beranda"
+        >
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
       </div>
       <h2 class="summary-section-heading">
         <span class="material-symbols-rounded" aria-hidden="true">auto_awesome</span>
@@ -734,7 +844,7 @@ function renderSummaryView() {
 async function processDocumentSummary(doc) {
   doc.summaryStatus = 'loading';
   doc.summaryError = '';
-  doc.summaryProgressMsg = 'Menghubungkan ke AI dan membaca isi materi...';
+  doc.summaryProgressMsg = 'Menghubungkan ke AI Groq dan membaca isi materi...';
   await putItem('documents', doc);
   renderSummaryView();
 
@@ -746,13 +856,14 @@ async function processDocumentSummary(doc) {
       }
     });
     doc.summary = summary;
+    doc.topics = Array.isArray(summary.subtopics) ? summary.subtopics : [];
     doc.summaryStatus = 'ready';
     doc.summaryError = '';
     await putItem('documents', doc);
     if (state.activeDocId === doc.id) {
       renderSummaryView();
     }
-    showToast(`Rangkuman "${doc.title}" selesai disusun.`, 'success');
+    showToast(`Rangkuman "${doc.title}" selesai disusun dan tersimpan ke cloud.`, 'success');
   } catch (err) {
     doc.summaryStatus = 'error';
     doc.summaryError = err.message || 'Gagal menyusun rangkuman.';
@@ -765,7 +876,7 @@ async function processDocumentSummary(doc) {
 }
 
 /* ==========================================================================
-   DOCUMENT PREVIEW (PDF / IMAGE / TEXT)
+   DOCUMENT PREVIEW (HYBRID: LOCAL BLOB ON UPLOAD DEVICE, CLEAN TEXT ON CLOUD)
    ========================================================================== */
 async function renderPdfPage(pageNum) {
   if (!state.pdfDoc || !docPreviewBody) return;
@@ -817,12 +928,19 @@ async function toggleDocumentPreview(forceClose = false) {
       await renderPdfPage(1);
       return;
     } catch {
-      // Fallback ke teks
+      // Fallback ke pratinjau teks hasil ekstraksi
     }
   }
 
-  const text = (doc.extractedText || 'Pratinjau berkas mentah tidak tersedia untuk dokumen hasil impor JSON.').slice(0, 12000);
-  docPreviewBody.innerHTML = `<pre style="white-space: pre-wrap; width: 100%; font-family: var(--font-sans); font-size: 0.85rem; line-height: 1.6;">${escapeHtml(text)}</pre>`;
+  const missingBinaryNote = (doc.fileType === 'pdf' || doc.fileType === 'image') && !(doc.fileBlob instanceof Blob)
+    ? `<div class="preview-cloud-notice">Berkas asli hanya disimpan di perangkat tempat Anda mengunggah agar sinkronisasi Cloud tetap ringan dan gratis. Berikut teks hasil ekstraksi dokumen Anda yang tersimpan permanen di cloud:</div>`
+    : '';
+
+  const text = (doc.extractedText || 'Teks ekstraksi dokumen tidak tersedia.').slice(0, 18000);
+  docPreviewBody.innerHTML = `
+    ${missingBinaryNote}
+    <pre style="white-space: pre-wrap; width: 100%; font-family: var(--font-sans); font-size: 0.85rem; line-height: 1.6;">${escapeHtml(text)}</pre>
+  `;
 }
 
 /* ==========================================================================
@@ -846,6 +964,7 @@ function syncChatModeUI() {
 }
 
 async function refreshChatContextAndHistory() {
+  if (!state.uid) return;
   const key = getActiveChatContextKey();
   if (chatDocContext) {
     if (state.appMode === 'exam-prep') {
@@ -904,6 +1023,7 @@ function renderChatMessages() {
           <div class="chat-bubble ${isUser ? 'user' : 'ai'}">
             ${msg.quotedText ? `<div class="chat-quoted-snippet">"${escapeHtml(msg.quotedText)}"</div>` : ''}
             ${msg.imageDataUrl ? `<img class="chat-msg-img" src="${msg.imageDataUrl}" alt="Lampiran gambar">` : ''}
+            ${!msg.imageDataUrl && msg.hadAttachedImage ? `<div class="chat-quoted-snippet">[Lampiran gambar sebelumnya]</div>` : ''}
             <div class="rendered-md">${createRichFragmentHtml(msg.content)}</div>
           </div>
           <div class="chat-msg-meta">
@@ -948,7 +1068,7 @@ function openChatDrawerIfMobile() {
 }
 
 async function handleSendChat(overrideMessage = null) {
-  if (state.isChatBusy) return;
+  if (state.isChatBusy || !state.uid) return;
   if (quizController?.isExamRunning()) {
     showToast('Tutor AI dikunci selama Simulasi Ujian berlangsung.', 'error');
     return;
@@ -1079,7 +1199,7 @@ function handleTextSelection() {
 }
 
 /* ==========================================================================
-   DATA LOADING & REFRESHERS
+   CLOUD DATA LOADING & REFRESHERS
    ========================================================================== */
 async function loadAllData() {
   const [subjects, documents, flashcards, mistakes, examPacks, examSources] = await Promise.all([
@@ -1104,11 +1224,6 @@ async function loadAllData() {
   state.mistakes = mistakes;
   state.examPacks = examPacks;
   state.examSources = examSources;
-
-  if (!state.activeDocId && state.documents.length > 0) {
-    const newest = [...state.documents].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))[0];
-    state.activeDocId = newest.id;
-  }
 }
 
 async function refreshExamData(fullRender = true) {
@@ -1141,7 +1256,7 @@ async function refreshFlashcards() {
 }
 
 /* ==========================================================================
-   UPLOAD MODAL & SETTINGS MODAL LOGIC
+   UPLOAD MODAL, SETTINGS MODAL (GROQ) & LOGOUT FLOW
    ========================================================================== */
 function openUploadModalWithFile(file = null) {
   const sel = document.getElementById('uploadSubjectSelect');
@@ -1178,39 +1293,95 @@ function setPendingUploadFile(file) {
   }
 }
 
+function refreshGroqStatusBanner(overrideKey = null) {
+  const banner = document.getElementById('groqStatusBanner');
+  const textEl = document.getElementById('groqStatusText');
+  if (!banner || !textEl) return;
+
+  const info = getGroqConnectionInfo(overrideKey);
+  textEl.textContent = info.label;
+  banner.classList.toggle('is-warning', !info.ready);
+  const dot = banner.querySelector('.sync-status-dot');
+  if (dot) {
+    dot.classList.toggle('is-saved', info.ready);
+    dot.classList.toggle('is-offline', !info.ready);
+  }
+}
+
 function populateSettingsModal() {
   const s = getSettings();
   const keyInput = document.getElementById('apiKeyInput');
   const modelSel = document.getElementById('modelSelect');
-  const customGroup = document.getElementById('customModelGroup');
-  const customInput = document.getElementById('customModelInput');
+  const visionSel = document.getElementById('visionModelSelect');
   const testResult = document.getElementById('apiTestResult');
 
   if (keyInput) keyInput.value = s.apiKey || '';
-  if (modelSel) modelSel.value = ['gemini-2.5-flash', 'gemini-2.5-pro', 'custom'].includes(s.model) ? s.model : 'custom';
-  if (customInput) customInput.value = s.customModel || '';
-  if (customGroup) customGroup.hidden = modelSel?.value !== 'custom';
+  if (modelSel) {
+    modelSel.value = ['llama-3.3-70b-versatile', 'llama-3.1-8b-instant'].includes(s.model)
+      ? s.model
+      : 'llama-3.3-70b-versatile';
+  }
+  if (visionSel) {
+    visionSel.value = s.visionModel || 'meta-llama/llama-4-scout-17b-16e-instruct';
+  }
   if (testResult) testResult.hidden = true;
+
+  refreshGroqStatusBanner();
+  updateUserAccountPill();
   applyAmbientMotion(s.ambientMotion !== false);
+}
+
+async function handleLogoutRequest() {
+  if (quizController?.isExamRunning()) {
+    showToast('Selesaikan atau batalkan Simulasi Ujian terlebih dahulu sebelum keluar akun.', 'error');
+    return;
+  }
+
+  const ok = await confirmAction({
+    title: `Keluar dari @${state.username || 'akun'}?`,
+    message: 'Seluruh progres Anda aman tersimpan di Cloud Firestore. Anda dapat masuk kembali kapan saja dari perangkat mana pun.',
+    confirmLabel: 'Keluar Akun',
+    danger: true
+  });
+  if (!ok) return;
+
+  closeModal('settingsModal');
+  try {
+    await signOutUser();
+    showToast('Anda telah keluar dari akun.');
+  } catch (err) {
+    showToast(err.message || 'Gagal keluar dari akun.', 'error');
+  }
+}
+
+function toggleThemePreference() {
+  const current = getSettings().theme;
+  const next = current === 'dark' ? 'light' : 'dark';
+  saveSettings({ theme: next });
+  applyTheme(next);
+}
+
+function applyReadingFont(font) {
+  const safeFont = font === 'sans' ? 'sans' : 'serif';
+  [summaryContainer, document.getElementById('examMapContainer')].forEach((el) => {
+    if (!el) return;
+    el.classList.toggle('font-serif', safeFont === 'serif');
+    el.classList.toggle('font-sans', safeFont === 'sans');
+  });
+  const label = document.getElementById('readingFontLabel');
+  if (label) label.textContent = safeFont === 'serif' ? 'Font: Serif' : 'Font: Sans';
 }
 
 /* ==========================================================================
    EVENT BINDINGS
    ========================================================================== */
 function bindGlobalEvents() {
-  // Visibility API: pause background aurora when tab is hidden
-  document.addEventListener('visibilitychange', () => {
-    document.documentElement.setAttribute('data-tab-hidden', document.hidden ? 'true' : 'false');
-  });
-
-  // Resize: keep sliding indicators aligned
   window.addEventListener('resize', () => {
     syncDynamicNavigationBars();
     syncChatModeUI();
     quizController?.syncSubmodeUI();
   });
 
-  // Topbar Sidebar / Theme / Settings / Chat Toggles
   document.getElementById('btnOpenSidebar')?.addEventListener('click', () => {
     if (isMobileViewport()) {
       chatPanel?.classList.remove('is-open');
@@ -1249,17 +1420,23 @@ function bindGlobalEvents() {
     }
   });
 
-  document.getElementById('btnToggleTheme')?.addEventListener('click', () => {
-    const current = getSettings().theme;
-    const next = current === 'dark' ? 'light' : 'dark';
-    saveSettings({ theme: next });
-    applyTheme(next);
-  });
+  document.getElementById('btnToggleTheme')?.addEventListener('click', toggleThemePreference);
 
   document.getElementById('btnOpenSettings')?.addEventListener('click', () => {
     populateSettingsModal();
     openModal('settingsModal');
   });
+
+  // Tombol Beranda & Wordmark Home
+  btnSidebarHome?.addEventListener('click', goToHome);
+  document.getElementById('brandHomeLink')?.addEventListener('click', (event) => {
+    event.preventDefault();
+    goToHome();
+  });
+
+  // Logout Buttons (Sidebar Account Pill & Settings Modal)
+  document.getElementById('btnLogout')?.addEventListener('click', handleLogoutRequest);
+  document.getElementById('btnLogoutSettings')?.addEventListener('click', handleLogoutRequest);
 
   // Dual-Mode Sidebar Switcher
   sidebarModeToggle?.addEventListener('click', (event) => {
@@ -1278,12 +1455,6 @@ function bindGlobalEvents() {
   };
   desktopNavDock?.addEventListener('click', handleDockClick);
   mobileNavDock?.addEventListener('click', handleDockClick);
-
-  document.getElementById('brandHomeLink')?.addEventListener('click', (event) => {
-    event.preventDefault();
-    if (state.appMode === 'exam-prep') navigateView('exam-map');
-    else navigateView('summary');
-  });
 
   // Sidebar Mode Belajar Actions
   document.getElementById('btnOpenUpload')?.addEventListener('click', () => openUploadModalWithFile(null));
@@ -1317,6 +1488,9 @@ function bindGlobalEvents() {
       if (!ok) return;
       await deleteSubjectCascade(subjId);
       if (state.selectedSubjectId === subjId) state.selectedSubjectId = 'all';
+      if (state.activeDocId && !state.documents.some((d) => d.id === state.activeDocId && d.subjectId !== subjId)) {
+        state.activeDocId = null;
+      }
       await loadAllData();
       renderSidebarStudy();
       examPrepController?.renderSidebar();
@@ -1340,7 +1514,7 @@ function bindGlobalEvents() {
       const doc = state.documents.find((d) => d.id === docId);
       const ok = await confirmAction({
         title: `Hapus "${doc?.title || 'Dokumen'}"?`,
-        message: 'Dokumen, rangkuman, flashcard, dan riwayat chat terkait akan dihapus permanen.',
+        message: 'Dokumen, rangkuman, flashcard, dan riwayat chat terkait akan dihapus permanen dari cloud.',
         confirmLabel: 'Hapus Dokumen',
         danger: true
       });
@@ -1406,7 +1580,6 @@ function bindGlobalEvents() {
     navigateView('flashcards');
   });
 
-  // Document Pinned Note Auto-Save (500ms debounce)
   summaryPinnedNoteSlot?.addEventListener('click', (event) => {
     const toggleBtn = event.target.closest('#btnToggleDocPinnedNote');
     if (!toggleBtn) return;
@@ -1441,32 +1614,27 @@ function bindGlobalEvents() {
     }, 500);
   });
 
-  // Summary Container Interactive Delegation (Topic Chips, Study Hub, Regenerate)
+  // Summary Container Delegation (Dropzone, Close x, Regenerate, Topic Chips)
   summaryContainer?.addEventListener('click', async (event) => {
-    if (event.target.closest('#btnHubOpenSettings')) {
-      populateSettingsModal();
-      openModal('settingsModal');
-      return;
-    }
-
-    if (event.target.closest('#btnHubSwitchExamPrep')) {
-      setAppMode('exam-prep', 'exam-map');
-      return;
-    }
-
     if (event.target.closest('#hubDropzone')) {
       openUploadModalWithFile(null);
       return;
     }
 
-    const regenBtn = event.target.closest('[data-summary-action="regenerate"]');
-    if (regenBtn) {
-      const doc = getActiveDoc();
-      if (doc) processDocumentSummary(doc);
-      return;
+    const actionBtn = event.target.closest('[data-summary-action]');
+    if (actionBtn) {
+      const act = actionBtn.getAttribute('data-summary-action');
+      if (act === 'close-home') {
+        await goToHome();
+        return;
+      }
+      if (act === 'regenerate') {
+        const doc = getActiveDoc();
+        if (doc) processDocumentSummary(doc);
+        return;
+      }
     }
 
-    // Topic Chip: Smooth Scroll + Focus Pulse Highlight
     const jumpChip = event.target.closest('[data-topic-jump]');
     if (jumpChip) {
       const topic = jumpChip.getAttribute('data-topic-jump');
@@ -1481,7 +1649,6 @@ function bindGlobalEvents() {
       return;
     }
 
-    // Topic Chip: Focused Topic Drill
     const drillChip = event.target.closest('[data-topic-drill]');
     if (drillChip) {
       const topic = drillChip.getAttribute('data-topic-drill');
@@ -1493,7 +1660,13 @@ function bindGlobalEvents() {
     }
   });
 
-  // Hub Dropzone Drag & Drop
+  summaryContainer?.addEventListener('keydown', (event) => {
+    if ((event.key === 'Enter' || event.key === ' ') && event.target.id === 'hubDropzone') {
+      event.preventDefault();
+      openUploadModalWithFile(null);
+    }
+  });
+
   ['dragenter', 'dragover'].forEach((evtName) => {
     summaryContainer?.addEventListener(evtName, (event) => {
       const zone = event.target.closest('#hubDropzone');
@@ -1524,6 +1697,12 @@ function bindGlobalEvents() {
   const uploadFileInput = document.getElementById('uploadFileInput');
 
   uploadDropzone?.addEventListener('click', () => uploadFileInput?.click());
+  uploadDropzone?.addEventListener('keydown', (event) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      uploadFileInput?.click();
+    }
+  });
   uploadFileInput?.addEventListener('change', () => {
     const file = uploadFileInput.files?.[0];
     if (file) setPendingUploadFile(file);
@@ -1563,6 +1742,7 @@ function bindGlobalEvents() {
         subjectId,
         ...parsed,
         pinnedNote: '',
+        topics: [],
         summary: null,
         summaryStatus: 'loading',
         summaryError: '',
@@ -1603,16 +1783,15 @@ function bindGlobalEvents() {
     showToast(`Mata pelajaran "${name}" ditambahkan.`, 'success');
   });
 
-  // Settings Modal Events
+  // Settings Modal (Groq Engine + Ambient Motion + Backup)
   document.getElementById('btnToggleApiKeyVis')?.addEventListener('click', () => {
     const inp = document.getElementById('apiKeyInput');
     if (!inp) return;
     inp.type = inp.type === 'password' ? 'text' : 'password';
   });
 
-  document.getElementById('modelSelect')?.addEventListener('change', (event) => {
-    const customGroup = document.getElementById('customModelGroup');
-    if (customGroup) customGroup.hidden = event.target.value !== 'custom';
+  document.getElementById('apiKeyInput')?.addEventListener('input', (event) => {
+    refreshGroqStatusBanner(event.target.value);
   });
 
   document.getElementById('btnToggleAmbientMotion')?.addEventListener('click', () => {
@@ -1624,15 +1803,13 @@ function bindGlobalEvents() {
 
   document.getElementById('btnTestApi')?.addEventListener('click', async () => {
     const apiKey = (document.getElementById('apiKeyInput')?.value || '').trim();
-    const modelSel = document.getElementById('modelSelect')?.value || 'gemini-2.5-flash';
-    const customModel = (document.getElementById('customModelInput')?.value || '').trim();
-    const model = modelSel === 'custom' && customModel ? customModel : modelSel;
+    const model = document.getElementById('modelSelect')?.value || 'llama-3.3-70b-versatile';
     const resultEl = document.getElementById('apiTestResult');
 
     if (resultEl) {
       resultEl.hidden = false;
       resultEl.className = 'api-test-result';
-      resultEl.textContent = 'Menguji koneksi ke server AI...';
+      resultEl.textContent = 'Menguji koneksi ke server AI Groq...';
     }
 
     try {
@@ -1644,7 +1821,7 @@ function bindGlobalEvents() {
     } catch (err) {
       if (resultEl) {
         resultEl.className = 'api-test-result is-err';
-        resultEl.textContent = err.message || 'Gagal terhubung ke API.';
+        resultEl.textContent = err.message || 'Gagal terhubung ke AI Groq.';
       }
     }
   });
@@ -1652,11 +1829,10 @@ function bindGlobalEvents() {
   document.getElementById('settingsForm')?.addEventListener('submit', (event) => {
     event.preventDefault();
     const apiKey = (document.getElementById('apiKeyInput')?.value || '').trim();
-    const model = document.getElementById('modelSelect')?.value || 'gemini-2.5-flash';
-    const customModel = (document.getElementById('customModelInput')?.value || '').trim();
-    saveSettings({ apiKey, model, customModel });
+    const model = document.getElementById('modelSelect')?.value || 'llama-3.3-70b-versatile';
+    const visionModel = document.getElementById('visionModelSelect')?.value || 'meta-llama/llama-4-scout-17b-16e-instruct';
+    saveSettings({ apiKey, model, visionModel });
     closeModal('settingsModal');
-    if (!getActiveDoc() && state.appMode === 'study') renderSummaryView();
     showToast('Pengaturan berhasil disimpan.', 'success');
   });
 
@@ -1667,7 +1843,7 @@ function bindGlobalEvents() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `belajar-kapan-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `belajar-kapan-${state.username || 'backup'}-${new Date().toISOString().slice(0, 10)}.json`;
       a.click();
       URL.revokeObjectURL(url);
       showToast('Cadangan data belajar berhasil diekspor.', 'success');
@@ -1685,7 +1861,7 @@ function bindGlobalEvents() {
 
     const ok = await confirmAction({
       title: 'Impor Cadangan Data Belajar?',
-      message: 'Data lokal saat ini akan digantikan oleh isi berkas cadangan JSON (API Key Anda tetap dipertahankan).',
+      message: 'Data akun ini di Cloud Firestore akan digantikan oleh isi berkas cadangan JSON (Groq API Key pribadi tetap dipertahankan).',
       confirmLabel: 'Impor Sekarang',
       danger: true
     });
@@ -1704,7 +1880,7 @@ function bindGlobalEvents() {
       updateNavBadges();
       await refreshChatContextAndHistory();
       closeModal('settingsModal');
-      showToast('Data belajar berhasil dipulihkan.', 'success');
+      showToast('Data belajar berhasil dipulihkan ke Cloud Firestore.', 'success');
     } catch (err) {
       showToast(err.message || 'Berkas JSON tidak valid.', 'error');
     }
@@ -1721,7 +1897,7 @@ function bindGlobalEvents() {
   document.getElementById('btnClearChatHistory')?.addEventListener('click', async () => {
     const ok = await confirmAction({
       title: 'Hapus Riwayat Chat?',
-      message: 'Seluruh percakapan pada materi atau paket ujian aktif ini akan dibersihkan.',
+      message: 'Seluruh percakapan pada materi atau paket ujian aktif ini akan dibersihkan dari cloud.',
       confirmLabel: 'Hapus Riwayat',
       danger: true
     });
@@ -1751,13 +1927,17 @@ function bindGlobalEvents() {
     const file = chatImageInput.files?.[0];
     if (!file) return;
     try {
-      const base64 = await blobToBase64(file);
-      state.pendingChatImage = { mimeType: file.type || 'image/jpeg', base64, name: file.name };
-      if (chatImageThumb) chatImageThumb.src = `data:${state.pendingChatImage.mimeType};base64,${base64}`;
+      const compressed = await compressImageBlobToJpeg(file, 1400, 0.82);
+      state.pendingChatImage = {
+        mimeType: compressed.mimeType,
+        base64: compressed.base64,
+        name: file.name
+      };
+      if (chatImageThumb) chatImageThumb.src = `data:${compressed.mimeType};base64,${compressed.base64}`;
       if (chatImageFileName) chatImageFileName.textContent = file.name;
       if (chatImagePreviewBar) chatImagePreviewBar.hidden = false;
     } catch {
-      showToast('Gagal memuat gambar lampiran.', 'error');
+      showToast('Gagal memuat atau mengompres gambar lampiran.', 'error');
     }
   });
   document.getElementById('btnClearChatImage')?.addEventListener('click', clearPendingChatImage);
@@ -1809,31 +1989,62 @@ function bindGlobalEvents() {
   });
 }
 
-function applyReadingFont(font) {
-  const safeFont = font === 'sans' ? 'sans' : 'serif';
-  [summaryContainer, document.getElementById('examMapContainer')].forEach((el) => {
-    if (!el) return;
-    el.classList.toggle('font-serif', safeFont === 'serif');
-    el.classList.toggle('font-sans', safeFont === 'sans');
-  });
-  const label = document.getElementById('readingFontLabel');
-  if (label) label.textContent = safeFont === 'serif' ? 'Font: Serif' : 'Font: Sans';
+/* ==========================================================================
+   AUTH-DRIVEN WORKSPACE LIFECYCLE
+   ========================================================================== */
+async function handleAuthResolved({ user, uid, username }) {
+  if (!user || !uid) {
+    setActiveUser(null, '');
+    resetInMemoryWorkspaceState();
+    if (appShell) appShell.hidden = true;
+    return;
+  }
+
+  // Pastikan data akun sebelumnya benar-benar bersih sebelum memuat akun baru
+  resetInMemoryWorkspaceState();
+  state.uid = uid;
+  state.username = username || 'pengguna';
+  setActiveUser(uid, state.username);
+  updateUserAccountPill();
+
+  if (appShell) appShell.hidden = false;
+
+  try {
+    await initDB();
+    const prefs = await loadCloudPreferences();
+    applyTheme(prefs.theme);
+    applyAmbientMotion(prefs.ambientMotion !== false);
+    applyReadingFont(prefs.readingFont);
+
+    await loadAllData();
+
+    renderSidebarStudy();
+    examPrepController?.renderSidebar();
+    navigateView('summary');
+    syncWorkspaceHeader();
+    syncChatModeUI();
+    updateNavBadges();
+    syncDynamicNavigationBars();
+    await refreshChatContextAndHistory();
+  } catch (err) {
+    console.error('Gagal memuat data cloud:', err);
+    showToast('Gagal memuat sebagian data dari Cloud Firestore. Periksa koneksi atau Security Rules.', 'error');
+  }
 }
 
 /* ==========================================================================
    APPLICATION BOOTSTRAP
    ========================================================================== */
-async function bootstrap() {
+function bootstrap() {
   initModalHandlers();
   initSpotlightEffects();
 
-  const settings = getSettings();
-  applyTheme(settings.theme);
-  applyAmbientMotion(settings.ambientMotion !== false);
-  applyReadingFont(settings.readingFont);
+  const initialSettings = getSettings();
+  applyTheme(initialSettings.theme);
+  applyAmbientMotion(initialSettings.ambientMotion !== false);
+  applyReadingFont(initialSettings.readingFont);
 
-  await initDB();
-  await loadAllData();
+  onSyncStatusChange(updateSyncStatusUI);
 
   examPrepController = createExamPrepController({
     getExamPacks: () => state.examPacks,
@@ -1887,16 +2098,11 @@ async function bootstrap() {
   });
 
   bindGlobalEvents();
-  renderSidebarStudy();
-  examPrepController.renderSidebar();
-  renderSummaryView();
-  syncChatModeUI();
-  updateNavBadges();
-  syncDynamicNavigationBars();
-  await refreshChatContextAndHistory();
+
+  createAuthGateController({
+    onAuthResolved: handleAuthResolved,
+    onToggleTheme: toggleThemePreference
+  });
 }
 
-bootstrap().catch((err) => {
-  console.error('Gagal memuat Belajar Kapan:', err);
-  showToast('Terjadi kesalahan saat memulai database lokal.', 'error');
-});
+bootstrap();
