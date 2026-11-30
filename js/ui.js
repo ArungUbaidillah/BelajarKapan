@@ -214,11 +214,6 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
 
   if (!el || !phrases.length) return;
 
-  const isMotionDisabled = () =>
-    (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) ||
-    document.body.classList.contains('static-ambient') ||
-    document.body.classList.contains('exam-mode-active');
-
   // Kunci min-height berdasarkan kalimat tertinggi agar layout tidak melompat
   let maxHeight = 0;
   phrases.forEach((phrase) => {
@@ -243,9 +238,10 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
       return;
     }
 
-    if (document.hidden) return;
+    if (document.body.classList.contains('exam-mode-active')) return;
 
-    if (isMotionDisabled()) {
+    // Jika Animasi Latar Dinamis dimatikan, tetap ganti teks langsung tanpa efek acak
+    if (document.body.classList.contains('static-ambient')) {
       el.textContent = targetText;
       return;
     }
@@ -255,11 +251,13 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
     }
 
     const fromLength = el.textContent.length || targetText.length;
-    const startTime = performance.now();
+    let startTime = null;
 
     const step = (now) => {
       if (!el.isConnected) return;
-      const progress = Math.min(1, (now - startTime) / durationMs);
+      if (startTime === null) startTime = now;
+
+      const progress = Math.max(0, Math.min(1, (now - startTime) / durationMs));
       const currentLength = Math.round(fromLength + (targetText.length - fromLength) * progress);
       const revealed = Math.floor(progress * targetText.length);
       let output = '';
@@ -286,7 +284,6 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
     heroScrambleRafId = window.requestAnimationFrame(step);
   };
 
-  // Scramble awal saat halaman dibuka
   runScrambleTo(phrases[0]);
 
   if (repeatIntervalMs > 0) {
@@ -296,7 +293,7 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
         heroScrambleIntervalId = null;
         return;
       }
-      if (document.hidden || isMotionDisabled()) return;
+      if (document.hidden || document.body.classList.contains('exam-mode-active')) return;
 
       currentIndex = (currentIndex + 1) % phrases.length;
       runScrambleTo(phrases[currentIndex]);
