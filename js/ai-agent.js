@@ -14,7 +14,7 @@ import { getSettings, getActiveModelName } from './db.js';
 import { safeJSONParse } from './renderer.js';
 import { showToast } from './ui.js';
 
-export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.GANTI-SUBDOMAIN-ANDA.workers.dev';
+export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev/';
 export const DEFAULT_GROQ_API_KEY = '';
 
 export const GROQ_DIRECT_URL = 'https://api.groq.com/openai/v1/chat/completions';
