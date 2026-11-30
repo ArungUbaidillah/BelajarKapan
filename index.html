@@ -855,16 +855,20 @@
 
           <div class="config-grid" style="margin: 4px 0 6px;">
             <div class="form-field">
-              <label for="modelSelect" class="field-label">Model Teks Groq</label>
+              <label for="modelSelect" class="field-label">Model Utama Groq</label>
               <select id="modelSelect" class="input-field">
                 <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile (Default, Paling Akurat)</option>
-                <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Sangat Cepat)</option>
+                <option value="openai/gpt-oss-120b">openai/gpt-oss-120b (Reasoning 120B)</option>
+                <option value="openai/gpt-oss-20b">openai/gpt-oss-20b (Cepat &amp; Ringan)</option>
+                <option value="llama-3.1-8b-instant">llama-3.1-8b-instant (Instan)</option>
               </select>
             </div>
             <div class="form-field">
-              <label for="visionModelSelect" class="field-label">Model Vision (Foto &amp; PDF Scan)</label>
+              <label for="visionModelSelect" class="field-label">Model Cadangan Groq</label>
               <select id="visionModelSelect" class="input-field">
-                <option value="meta-llama/llama-4-scout-17b-16e-instruct">meta-llama/llama-4-scout-17b-16e-instruct</option>
+                <option value="llama-3.3-70b-versatile">llama-3.3-70b-versatile</option>
+                <option value="openai/gpt-oss-120b">openai/gpt-oss-120b</option>
+                <option value="llama-3.1-8b-instant">llama-3.1-8b-instant</option>
               </select>
             </div>
           </div>
