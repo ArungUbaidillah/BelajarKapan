@@ -1,32 +1,43 @@
 /* ==========================================================================
-   BELAJAR KAPAN: GROQ AI AGENT CLIENT (PRODUCTION MODELS EDITION)
-   - Priority Routing:
-     1) Custom Groq API Key di Pengaturan (opsional per siswa)
-     2) GROQ_PROXY_URL (Cloudflare Worker)
-     3) DEFAULT_GROQ_API_KEY (darurat lokal saja; KOSONGKAN di repo publik)
-   - Production Models: llama-3.3-70b-versatile, openai/gpt-oss-120b,
-     openai/gpt-oss-20b, llama-3.1-8b-instant
-   - Exponential Backoff Auto-Retry (2s -> 4s -> 8s) for HTTP 429
-   - Strict JSON Mode + Safe LaTeX/mhchem Parser
+   BELAJAR KAPAN: FULL GOOGLE GEMINI API CLIENT (NATIVE MULTIMODAL EDITION)
+   - Dual-Route Priority:
+     1) Gemini API Key Pribadi (AIza...) di Pengaturan -> Langsung ke Google API
+     2) Default Kosong -> Otomatis ke GEMINI_PROXY_URL (Cloudflare Worker Kelas)
+   - 100% ASCII Model IDs: gemini-2.5-flash (utama), gemini-2.5-flash-lite
+     (cadangan), gemini-2.5-pro (opsional)
+   - Auto-Heal saat Boot: membersihkan sisa konfigurasi Groq / karakter dash ilegal
+   - Native Multimodal inlineData (PDF <= 14 MB & gambar JPEG <= 1600px)
+   - Structured JSON Mode (responseMimeType: "application/json") + 1x Auto-Repair
+   - Exponential Backoff (2s -> 4s -> 8s) untuk HTTP 429/503 + Auto-Fallback Model
    ========================================================================== */
 
-import { getSettings, getActiveModelName } from './db.js';
+import { getLocalBlob, putItem } from './db.js';
+import { prepareNativeMultimodalPart, formatFileSize, MAX_NATIVE_PDF_BYTES } from './file-parser.js';
 import { safeJSONParse } from './renderer.js';
 import { showToast } from './ui.js';
 
-export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev/';
-export const DEFAULT_GROQ_API_KEY = '';
+/* ==========================================================================
+   KONFIGURASI CLOUDFLARE WORKER PROXY (TEMPEL URL WORKER GEMINI ANDA DI SINI)
+   ========================================================================== */
+export const GEMINI_PROXY_URL = 'https://belajar-kapan-gemini.GANTI-SUBDOMAIN-ANDA.workers.dev';
 
-export const GROQ_DIRECT_URL = 'https://api.groq.com/openai/v1/chat/completions';
-export const DEFAULT_TEXT_MODEL = 'llama-3.3-70b-versatile';
-export const DEFAULT_VISION_MODEL = 'llama-3.3-70b-versatile';
+export const GEMINI_DIRECT_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+export const DEFAULT_PRIMARY_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_FALLBACK_MODEL = 'gemini-2.5-flash-lite';
 
-const GROQ_TEXT_FALLBACKS = [
-  'llama-3.3-70b-versatile',
-  'openai/gpt-oss-120b',
-  'openai/gpt-oss-20b',
-  'llama-3.1-8b-instant'
-];
+const GEMINI_SETTINGS_STORAGE_KEY = 'belajar_kapan_gemini_settings_v1';
+const LEGACY_APP_SETTINGS_KEY = 'belajar_kapan_settings_v2';
+
+const VALID_PRIMARY_MODELS = new Set([
+  'gemini-2.5-flash',
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-pro'
+]);
+
+const VALID_FALLBACK_MODELS = new Set([
+  'gemini-2.5-flash-lite',
+  'gemini-2.5-flash'
+]);
 
 const RETRY_DELAYS_MS = [2000, 4000, 8000];
 
@@ -37,7 +48,7 @@ ATURAN PENULISAN SIMBOL SAINS DAN MATEMATIKA (WAJIB DIPATUHI):
 3. Pertahankan notasi asli dokumen, termasuk notasi logaritma Indonesia seperti \${}^{2}\\log 8\$, vektor $\\vec{F}$, integral, matriks, pangkat, dan satuan SI.
 4. DILARANG menggunakan karakter em dash (tanda pisah panjang). Gunakan koma, titik, titik dua, atau tanda kurung.
 5. Gunakan bahasa Indonesia yang jernih, akademis, presisi, dan mudah dipahami pelajar.
-6. Selalu sertakan penanda sitasi sumber yang jujur sesuai dokumen seperti [Hal. 4], [Slide 2], [Nama File • Hal. 4], atau [Bagian 1]. Jangan mengarang halaman atau fakta yang tidak ada di dokumen.
+6. Selalu sertakan penanda sitasi sumber yang jujur sesuai dokumen seperti [Hal. 4], [Slide 2], [Nama File • Hal. 4], atau [Gambar]. Jangan mengarang halaman atau fakta yang tidak ada di dokumen.
 `.trim();
 
 const STRICT_JSON_RULES = `
@@ -59,44 +70,156 @@ function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/* ==========================================================================
+   MODEL SANITIZER (100% ASCII HYPHEN '-') & AUTO-HEAL SISA SETTING GROQ
+   ========================================================================== */
+export function sanitizeGeminiModelId(rawModel, fallback = DEFAULT_PRIMARY_MODEL) {
+  const cleaned = String(rawModel || '')
+    .trim()
+    .replace(/^models\//i, '')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s+/g, '')
+    .toLowerCase();
+
+  if (!cleaned || !/^gemini-[a-z0-9._-]+$/.test(cleaned)) {
+    return fallback;
+  }
+  return cleaned;
+}
+
+function sanitizePersonalApiKey(rawKey) {
+  const clean = String(rawKey || '').trim();
+  if (!clean) return '';
+  // Abaikan sisa key Groq (gsk_...) agar tidak dikirim ke Google Gemini API
+  if (/^gsk_/i.test(clean)) return '';
+  return clean;
+}
+
+export function getGeminiSettings() {
+  try {
+    const raw = localStorage.getItem(GEMINI_SETTINGS_STORAGE_KEY);
+    if (!raw) {
+      return {
+        apiKey: '',
+        model: DEFAULT_PRIMARY_MODEL,
+        fallbackModel: DEFAULT_FALLBACK_MODEL
+      };
+    }
+    const parsed = JSON.parse(raw) || {};
+    const primary = sanitizeGeminiModelId(parsed.model, DEFAULT_PRIMARY_MODEL);
+    const fallback = sanitizeGeminiModelId(parsed.fallbackModel, DEFAULT_FALLBACK_MODEL);
+
+    return {
+      apiKey: sanitizePersonalApiKey(parsed.apiKey),
+      model: VALID_PRIMARY_MODELS.has(primary) ? primary : DEFAULT_PRIMARY_MODEL,
+      fallbackModel: VALID_FALLBACK_MODELS.has(fallback) ? fallback : DEFAULT_FALLBACK_MODEL
+    };
+  } catch {
+    return {
+      apiKey: '',
+      model: DEFAULT_PRIMARY_MODEL,
+      fallbackModel: DEFAULT_FALLBACK_MODEL
+    };
+  }
+}
+
+export function saveGeminiSettings(patch = {}) {
+  const current = getGeminiSettings();
+  const nextModel = sanitizeGeminiModelId(
+    patch.model !== undefined ? patch.model : current.model,
+    DEFAULT_PRIMARY_MODEL
+  );
+  const nextFallback = sanitizeGeminiModelId(
+    patch.fallbackModel !== undefined ? patch.fallbackModel : current.fallbackModel,
+    DEFAULT_FALLBACK_MODEL
+  );
+  const nextApiKey = sanitizePersonalApiKey(
+    patch.apiKey !== undefined ? patch.apiKey : current.apiKey
+  );
+
+  const finalSettings = {
+    apiKey: nextApiKey,
+    model: VALID_PRIMARY_MODELS.has(nextModel) ? nextModel : DEFAULT_PRIMARY_MODEL,
+    fallbackModel: VALID_FALLBACK_MODELS.has(nextFallback) ? nextFallback : DEFAULT_FALLBACK_MODEL
+  };
+
+  try {
+    localStorage.setItem(GEMINI_SETTINGS_STORAGE_KEY, JSON.stringify(finalSettings));
+  } catch {
+    // Abaikan jika storage penuh
+  }
+  return finalSettings;
+}
+
+/**
+ * Wajib dipanggil saat aplikasi boot: membersihkan sisa setting Groq
+ * (llama-3.3..., gsk_..., atau karakter en-dash rusak) di localStorage.
+ */
+export function autoHealGeminiSettings() {
+  try {
+    const legacyRaw = localStorage.getItem(LEGACY_APP_SETTINGS_KEY);
+    if (legacyRaw) {
+      const legacyObj = JSON.parse(legacyRaw);
+      let dirty = false;
+
+      if (legacyObj && typeof legacyObj === 'object') {
+        const oldModel = String(legacyObj.model || '');
+        if (!oldModel.startsWith('gemini-') || /[\u2010-\u2015\u2212]/.test(oldModel)) {
+          legacyObj.model = DEFAULT_PRIMARY_MODEL;
+          dirty = true;
+        }
+        if (legacyObj.visionModel) {
+          delete legacyObj.visionModel;
+          dirty = true;
+        }
+        if (typeof legacyObj.apiKey === 'string' && /^gsk_/i.test(legacyObj.apiKey.trim())) {
+          legacyObj.apiKey = '';
+          dirty = true;
+        }
+        if (dirty) {
+          localStorage.setItem(LEGACY_APP_SETTINGS_KEY, JSON.stringify(legacyObj));
+        }
+      }
+    }
+  } catch {
+    // Abaikan bila JSON lama rusak
+  }
+
+  const current = getGeminiSettings();
+  return saveGeminiSettings(current);
+}
+
+/* ==========================================================================
+   DUAL-ROUTE RESOLVER (USER KEY DIRECT vs CLOUDFLARE WORKER CLASS QUOTA)
+   ========================================================================== */
 function isValidProxyUrl(url) {
   const clean = String(url || '').trim();
   return /^https?:\/\//i.test(clean) && !clean.includes('GANTI-SUBDOMAIN');
 }
 
-export function getGroqConnectionInfo(overridePersonalKey = null) {
-  const settings = getSettings();
-  const personalKey = String(
-    overridePersonalKey !== null ? overridePersonalKey : settings.apiKey || ''
-  ).trim();
+export function getGeminiConnectionInfo(overridePersonalKey = null) {
+  const settings = getGeminiSettings();
+  const personalKey = sanitizePersonalApiKey(
+    overridePersonalKey !== null ? overridePersonalKey : settings.apiKey
+  );
 
   if (personalKey) {
     return {
       ready: true,
       mode: 'personal',
-      endpoint: GROQ_DIRECT_URL,
+      endpoint: GEMINI_DIRECT_BASE,
       apiKey: personalKey,
-      label: 'Menggunakan Groq API Key Pribadi'
+      label: 'Menggunakan Gemini API Key Pribadi'
     };
   }
 
-  if (isValidProxyUrl(GROQ_PROXY_URL)) {
+  if (isValidProxyUrl(GEMINI_PROXY_URL)) {
     return {
       ready: true,
       mode: 'proxy',
-      endpoint: GROQ_PROXY_URL.trim(),
+      endpoint: GEMINI_PROXY_URL.trim().replace(/\/+$/, ''),
       apiKey: '',
-      label: 'AI Kelas (Groq) Siap Digunakan'
-    };
-  }
-
-  if (String(DEFAULT_GROQ_API_KEY || '').trim()) {
-    return {
-      ready: true,
-      mode: 'default-local',
-      endpoint: GROQ_DIRECT_URL,
-      apiKey: DEFAULT_GROQ_API_KEY.trim(),
-      label: 'Mode Lokal Darurat (Groq)'
+      label: 'AI Kelas (Gemini) Siap Digunakan'
     };
   }
 
@@ -105,26 +228,28 @@ export function getGroqConnectionInfo(overridePersonalKey = null) {
     mode: 'unconfigured',
     endpoint: '',
     apiKey: '',
-    label: 'Proxy Worker belum dipasang. Isi URL Worker di js/ai-agent.js atau masukkan Groq API Key pribadi di Pengaturan.'
+    label: 'Proxy Worker belum dipasang. Isi URL Worker di js/ai-agent.js atau masukkan Gemini API Key pribadi di Pengaturan.'
   };
 }
 
-function requireGroqRoute(overridePersonalKey = null) {
-  const info = getGroqConnectionInfo(overridePersonalKey);
+function requireGeminiRoute(overridePersonalKey = null) {
+  const info = getGeminiConnectionInfo(overridePersonalKey);
   if (!info.ready) {
     throw new AiError(
-      'Koneksi AI Groq belum aktif. Admin kelas perlu memasang URL Cloudflare Worker di js/ai-agent.js, atau Anda dapat memasukkan Groq API Key pribadi (gsk_...) di Pengaturan.',
+      'Koneksi AI Gemini belum aktif. Admin kelas perlu memasang URL Cloudflare Worker di js/ai-agent.js, atau Anda dapat mengisi Gemini API Key pribadi (AIza...) di menu Pengaturan.',
       'NO_AI_ROUTE',
       false
     );
   }
+  const settings = getGeminiSettings();
   return {
     ...info,
-    textModel: getActiveModelName() || DEFAULT_TEXT_MODEL
+    primaryModel: settings.model || DEFAULT_PRIMARY_MODEL,
+    fallbackModel: settings.fallbackModel || DEFAULT_FALLBACK_MODEL
   };
 }
 
-async function mapGroqHttpError(response) {
+async function mapGeminiHttpError(response) {
   let detail = '';
   try {
     const errJson = await response.json();
@@ -136,21 +261,21 @@ async function mapGroqHttpError(response) {
   const status = response.status;
   if (status === 401 || status === 403) {
     return new AiError(
-      `Akses Groq API ditolak (${status}). Periksa Groq API Key pribadi Anda atau secret GROQ_API_KEY di Cloudflare Worker.${detail ? ` Detail: ${detail}` : ''}`,
+      `Akses Gemini API ditolak (${status}). Periksa Gemini API Key pribadi Anda atau secret GEMINI_API_KEYS di Cloudflare Worker.${detail ? ` Detail: ${detail}` : ''}`,
       'AUTH_ERROR',
       false
     );
   }
   if (status === 404) {
     return new AiError(
-      `Model Groq tidak ditemukan (${status}).${detail ? ` Detail: ${detail}` : ''}`,
+      `Model Gemini tidak ditemukan (${status}).${detail ? ` Detail: ${detail}` : ''}`,
       'MODEL_NOT_FOUND',
       false
     );
   }
   if (status === 413) {
     return new AiError(
-      `Ukuran materi melebihi batas satu permintaan Groq (413).${detail ? ` Detail: ${detail}` : ''}`,
+      `Ukuran berkas melebihi batas payload satu permintaan (${status}). Gunakan PDF di bawah 14 MB atau kompres berkas terlebih dahulu.`,
       'PAYLOAD_TOO_LARGE',
       false
     );
@@ -164,24 +289,56 @@ async function mapGroqHttpError(response) {
   }
   if (status === 400) {
     return new AiError(
-      `Permintaan ditolak oleh server Groq (400).${detail ? ` Detail: ${detail}` : ''}`,
+      `Permintaan ditolak oleh Gemini API (400).${detail ? ` Detail: ${detail}` : ''}`,
       'BAD_REQUEST',
       false
     );
   }
   if (status >= 500) {
     return new AiError(
-      `Server AI Groq sedang sibuk (${status}). Coba ulangi beberapa saat lagi.`,
+      `Server Google Gemini sedang sibuk (${status}). Coba ulangi beberapa saat lagi.`,
       'SERVER_ERROR',
       true
     );
   }
-  return new AiError(`Terjadi kesalahan Groq API (${status}). ${detail}`, 'HTTP_ERROR', false);
+  return new AiError(`Terjadi kesalahan Gemini API (${status}). ${detail}`, 'HTTP_ERROR', false);
+}
+
+function extractTextFromGeminiResponse(data) {
+  const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+  if (!candidates.length) {
+    const blockReason = data?.promptFeedback?.blockReason;
+    if (blockReason) {
+      throw new AiError(`Permintaan dibatasi oleh filter keamanan Google (${blockReason}).`, 'BLOCKED', false);
+    }
+    throw new AiError('Server Gemini tidak mengembalikan kandidat jawaban. Coba ulangi.', 'EMPTY_RESPONSE', true);
+  }
+
+  const parts = Array.isArray(candidates[0]?.content?.parts) ? candidates[0].content.parts : [];
+  const text = parts
+    .filter((p) => typeof p?.text === 'string' && !p?.thought)
+    .map((p) => p.text)
+    .join('\n')
+    .trim();
+
+  if (text) return text;
+
+  const fallbackText = parts
+    .filter((p) => typeof p?.text === 'string')
+    .map((p) => p.text)
+    .join('\n')
+    .trim();
+
+  if (!fallbackText) {
+    throw new AiError('Server Gemini mengembalikan respons kosong. Coba ulangi.', 'EMPTY_RESPONSE', true);
+  }
+  return fallbackText;
 }
 
 function parseAiJson(rawText) {
   const cleaned = String(rawText || '')
-    .replace(/<think>[\s\S]*?<\/think>/gi, '')
+    .replace(/^```(?:json)?\s*/i, '')
+    .replace(/\s*```$/i, '')
     .trim();
 
   try {
@@ -190,7 +347,7 @@ function parseAiJson(rawText) {
     const start = cleaned.indexOf('{');
     const end = cleaned.lastIndexOf('}');
     if (start === -1 || end === -1 || end <= start) {
-      throw new AiError('Format respons AI bukan JSON yang valid. Klik Coba Lagi.', 'JSON_PARSE_ERROR', true);
+      throw new AiError('Format respons AI bukan JSON yang valid.', 'JSON_PARSE_ERROR', true);
     }
 
     const slice = cleaned.slice(start, end + 1);
@@ -201,103 +358,114 @@ function parseAiJson(rawText) {
       try {
         return JSON.parse(fixedBackslashes);
       } catch {
-        throw new AiError('Format respons AI terpotong saat memuat rumus. Klik Coba Lagi.', 'JSON_PARSE_ERROR', true);
+        throw new AiError('Format respons AI terpotong saat memuat rumus.', 'JSON_PARSE_ERROR', true);
       }
     }
   }
 }
 
-function buildModelCandidates(preferredModel) {
-  const cleanPref = String(preferredModel || '').trim();
-  const list = cleanPref ? [cleanPref, ...GROQ_TEXT_FALLBACKS] : [...GROQ_TEXT_FALLBACKS];
+/* ==========================================================================
+   CORE GEMINI CLIENT (EXPONENTIAL BACKOFF 2s -> 4s -> 8s + MODEL FALLBACK)
+   ========================================================================== */
+function buildModelCandidates(preferredModel, fallbackModel) {
+  const primary = sanitizeGeminiModelId(preferredModel, DEFAULT_PRIMARY_MODEL);
+  const secondary = sanitizeGeminiModelId(fallbackModel, DEFAULT_FALLBACK_MODEL);
+  const list = [primary, secondary, DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL];
   return [...new Set(list)];
 }
 
-async function callGroq({
-  messages,
+async function callGemini({
+  contents,
   systemInstruction = '',
   expectJson = false,
-  temperature = 0.3,
-  maxTokens = 4096,
+  temperature = 0.2,
+  maxOutputTokens = 8192,
   overrideKey = null,
   overrideModel = null,
   onStatus = null
 }) {
-  const route = requireGroqRoute(overrideKey);
-  const preferredModel = overrideModel || route.textModel;
-  const candidates = buildModelCandidates(preferredModel);
+  const route = requireGeminiRoute(overrideKey);
+  const candidates = buildModelCandidates(
+    overrideModel || route.primaryModel,
+    route.fallbackModel
+  );
 
-  const fullMessages = systemInstruction
-    ? [{ role: 'system', content: systemInstruction }, ...messages]
-    : [...messages];
+  const payload = {
+    contents,
+    generationConfig: {
+      temperature,
+      maxOutputTokens
+    }
+  };
 
-  const headers = { 'Content-Type': 'application/json' };
-  if (route.apiKey) {
-    headers.Authorization = `Bearer ${route.apiKey}`;
+  if (expectJson) {
+    payload.generationConfig.responseMimeType = 'application/json';
+  }
+
+  if (systemInstruction) {
+    payload.systemInstruction = {
+      parts: [{ text: systemInstruction }]
+    };
   }
 
   let primaryError = null;
-  let notifiedBusy429 = false;
+  let notifiedBusy = false;
 
   for (let mIdx = 0; mIdx < candidates.length; mIdx += 1) {
     const modelName = candidates[mIdx];
     const hasMoreModels = mIdx < candidates.length - 1;
-    let useJsonFormat = expectJson;
 
     for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
-      const payload = {
-        model: modelName,
-        messages: fullMessages,
-        temperature,
-        max_tokens: maxTokens
-      };
-      if (useJsonFormat) {
-        payload.response_format = { type: 'json_object' };
+      const startedAt = performance.now();
+      let requestUrl = '';
+      let requestBody = '';
+
+      if (route.mode === 'personal') {
+        requestUrl = `${GEMINI_DIRECT_BASE}/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(route.apiKey)}`;
+        requestBody = JSON.stringify(payload);
+      } else {
+        requestUrl = `${route.endpoint}/generate`;
+        requestBody = JSON.stringify({ model: modelName, payload });
       }
 
       try {
-        const response = await fetch(route.endpoint, {
+        const response = await fetch(requestUrl, {
           method: 'POST',
-          headers,
-          body: JSON.stringify(payload)
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody
         });
 
         if (!response.ok) {
-          const mapped = await mapGroqHttpError(response);
+          const mapped = await mapGeminiHttpError(response);
           if (mIdx === 0 && !primaryError) primaryError = mapped;
 
-          const msgLower = String(mapped.message || '').toLowerCase();
-
-          if (response.status === 400 && useJsonFormat && /json|response_format/i.test(msgLower)) {
-            useJsonFormat = false;
-            continue;
-          }
-
-          if (response.status === 429) {
+          if (response.status === 429 || response.status === 503) {
             if (attempt < RETRY_DELAYS_MS.length) {
               const retryAfterSec = Number(response.headers.get('Retry-After') || 0);
               const delayMs = retryAfterSec > 0 && retryAfterSec <= 12
                 ? retryAfterSec * 1000
                 : RETRY_DELAYS_MS[attempt];
 
-              if (!notifiedBusy429) {
-                notifiedBusy429 = true;
-                showToast('Antrean AI sedang padat, mencoba ulang otomatis...');
+              if (!notifiedBusy) {
+                notifiedBusy = true;
+                showToast('Antrean AI sedang padat, mencoba otomatis...');
               }
               if (onStatus) {
-                onStatus(`Antrean AI sedang padat, mencoba ulang otomatis dalam ${Math.round(delayMs / 1000)} detik...`);
+                onStatus(`Antrean AI sedang padat, mencoba otomatis dalam ${Math.round(delayMs / 1000)} detik...`);
               }
               await sleep(delayMs);
               continue;
             }
-            if (hasMoreModels) break;
+            if (hasMoreModels) {
+              if (onStatus) {
+                onStatus(`Model ${modelName} sedang padat, beralih ke model cadangan ${candidates[mIdx + 1]}...`);
+              }
+              break;
+            }
             throw primaryError || mapped;
           }
 
-          if (
-            [404, 500, 502, 503].includes(response.status) ||
-            /decommission|not found|does not exist/i.test(msgLower)
-          ) {
+          if (response.status === 404 || response.status >= 500) {
             if (hasMoreModels) break;
             if (attempt < 2) {
               await sleep(RETRY_DELAYS_MS[attempt]);
@@ -310,27 +478,23 @@ async function callGroq({
         }
 
         const data = await response.json();
-        const content = data?.choices?.[0]?.message?.content;
-        const outputText = typeof content === 'string'
-          ? content.trim()
-          : Array.isArray(content)
-            ? content.map((part) => part?.text || '').join('\n').trim()
-            : '';
-
-        if (!outputText) {
-          throw new AiError('Server AI Groq mengembalikan respons kosong. Coba ulangi.', 'EMPTY_RESPONSE', true);
-        }
+        const text = extractTextFromGeminiResponse(data);
+        const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
 
         return {
-          text: outputText,
+          text,
           usedModel: modelName,
-          routeLabel: route.label
+          routeLabel: route.label,
+          routeMode: route.mode,
+          latencyMs
         };
       } catch (err) {
         if (err instanceof AiError) {
-          if (err.code === 'AUTH_ERROR' || err.code === 'NO_AI_ROUTE') throw err;
+          if (err.code === 'AUTH_ERROR' || err.code === 'NO_AI_ROUTE' || err.code === 'PAYLOAD_TOO_LARGE' || err.code === 'BLOCKED') {
+            throw err;
+          }
           if (mIdx === 0 && !primaryError) primaryError = err;
-          if (hasMoreModels && err.code !== 'PAYLOAD_TOO_LARGE') break;
+          if (hasMoreModels && err.code !== 'BAD_REQUEST') break;
           if (err.retryable && attempt < 2) {
             await sleep(RETRY_DELAYS_MS[attempt]);
             continue;
@@ -339,7 +503,7 @@ async function callGroq({
         }
 
         const netErr = new AiError(
-          'Gagal terhubung ke server AI Groq. Periksa koneksi internet atau URL Cloudflare Worker.',
+          'Gagal terhubung ke server AI Gemini. Periksa koneksi internet atau URL Cloudflare Worker.',
           'NETWORK_ERROR',
           true
         );
@@ -353,25 +517,85 @@ async function callGroq({
     }
   }
 
-  throw primaryError || new AiError('Permintaan ke Groq AI gagal diselesaikan.', 'UNKNOWN_ERROR', true);
+  throw primaryError || new AiError('Permintaan ke Gemini AI gagal diselesaikan.', 'UNKNOWN_ERROR', true);
 }
 
-function getDocumentTextForAi(doc) {
-  if (!doc) return '';
-  const text = String(doc.extractedText || '').trim();
-  if (doc.fileType === 'image' && text.startsWith('[Gambar terunggah:')) {
-    return `Nama berkas gambar: ${doc.fileName || doc.title}. Catatan: gambar diunggah sebagai materi belajar, jelaskan secara edukatif sesuai konteks nama berkas atau beri tahu pengguna bila perlu mengetikkan isi soal/teks pada gambar.`;
+/**
+ * Wrapper JSON dengan 1x auto-repair otomatis bila JSON terpotong atau backslash LaTeX rusak.
+ */
+async function callGeminiJson(options) {
+  const res = await callGemini({ ...options, expectJson: true });
+  try {
+    return parseAiJson(res.text);
+  } catch {
+    if (options.onStatus) {
+      options.onStatus('Memperbaiki struktur format JSON dan rumus LaTeX...');
+    }
+    const repairPrompt = `Perbaiki teks berikut menjadi satu objek JSON murni yang 100% valid tanpa mengubah isi fakta atau rumus. Pastikan setiap backslash LaTeX di-escape ganda (\\\\).\n\nTEKS RUSAK:\n${res.text.slice(0, 28000)}`;
+    const repaired = await callGemini({
+      systemInstruction: 'Anda memperbaiki JSON rusak menjadi JSON murni yang valid tanpa teks tambahan.',
+      contents: [{ role: 'user', parts: [{ text: repairPrompt }] }],
+      expectJson: true,
+      temperature: 0.05,
+      maxOutputTokens: 8192,
+      overrideKey: options.overrideKey,
+      overrideModel: DEFAULT_FALLBACK_MODEL
+    });
+    return parseAiJson(repaired.text);
   }
-  return text;
 }
 
-function smartTrimText(text, maxChars = 16000) {
+/* ==========================================================================
+   NATIVE MULTIMODAL DOCUMENT RESOLVER (PDF <= 14 MB & IMAGE DIRECT INLINE)
+   ========================================================================== */
+async function resolveDocumentBlob(doc, blobPrefix = 'documents') {
+  if (!doc) return null;
+  if (doc.fileBlob instanceof Blob) return doc.fileBlob;
+  if (doc.id) {
+    const localBlob = await getLocalBlob(`${blobPrefix}:${doc.id}`);
+    if (localBlob instanceof Blob) {
+      doc.fileBlob = localBlob;
+      return localBlob;
+    }
+  }
+  return null;
+}
+
+async function buildDocumentMultimodalParts(doc, blobPrefix = 'documents', textBudget = 48000) {
+  if (!doc) return { parts: [], hasNativePart: false, hasText: false };
+
+  const blob = await resolveDocumentBlob(doc, blobPrefix);
+  const nativePart = blob ? await prepareNativeMultimodalPart({ fileBlob: blob, fileType: doc.fileType }) : null;
+  const textContent = String(doc.extractedText || '').trim();
+
+  if (nativePart) {
+    const parts = [nativePart];
+    if (textContent) {
+      parts.push({
+        text: `Catatan teks hasil ekstraksi cepat (opsional, prioritaskan pembacaan visual langsung pada berkas asli di atas):\n${smartTrimText(textContent, Math.min(18000, textBudget))}`
+      });
+    }
+    return { parts, hasNativePart: true, hasText: Boolean(textContent) };
+  }
+
+  if (textContent) {
+    return {
+      parts: [{ text: smartTrimText(textContent, textBudget) }],
+      hasNativePart: false,
+      hasText: true
+    };
+  }
+
+  return { parts: [], hasNativePart: false, hasText: false };
+}
+
+function smartTrimText(text, maxChars = 42000) {
   const clean = String(text || '').trim();
   if (clean.length <= maxChars) return clean;
 
   const headChars = Math.floor(maxChars * 0.72);
   const tailChars = Math.floor(maxChars * 0.25);
-  return `${clean.slice(0, headChars)}\n\n[... sebagian teks tengah dipersingkat agar sesuai batas kapasitas model ...]\n\n${clean.slice(-tailChars)}`;
+  return `${clean.slice(0, headChars)}\n\n[... sebagian teks tengah dipersingkat agar sesuai batas kapasitas ...]\n\n${clean.slice(-tailChars)}`;
 }
 
 function buildCompactSummaryContext(doc) {
@@ -397,31 +621,36 @@ function buildPinnedNoteDirective(pinnedNote) {
 }
 
 /* ==========================================================================
-   1. TEST GROQ API CONNECTION
+   1. TEST GEMINI API CONNECTION (MENAMPILKAN MODEL AKTIF & LATENSI MS)
    ========================================================================== */
 export async function testApiConnection(overridePersonalKey = '', overrideModel = '') {
-  const cleanKey = String(overridePersonalKey || '').trim();
-  const cleanModel = String(overrideModel || '').trim() || getActiveModelName();
+  const cleanKey = sanitizePersonalApiKey(overridePersonalKey);
+  const cleanModel = sanitizeGeminiModelId(
+    overrideModel || getGeminiSettings().model,
+    DEFAULT_PRIMARY_MODEL
+  );
 
-  const res = await callGroq({
+  const res = await callGemini({
     overrideKey: cleanKey || null,
     overrideModel: cleanModel,
     systemInstruction: 'Balas sangat singkat.',
-    messages: [{ role: 'user', content: 'Balas hanya dengan kata: OK' }],
+    contents: [{ role: 'user', parts: [{ text: 'Balas hanya dengan kata: OK' }] }],
     expectJson: false,
     temperature: 0,
-    maxTokens: 16
+    maxOutputTokens: 16
   });
 
   return {
     ok: true,
-    model: `${res.usedModel} (${res.routeLabel})`,
+    model: res.usedModel,
+    routeLabel: res.routeLabel,
+    latencyMs: res.latencyMs,
     reply: res.text
   };
 }
 
 /* ==========================================================================
-   2. STRUCTURED SUMMARY GENERATOR
+   2. STRUCTURED SUMMARY GENERATOR (NATIVE MULTIMODAL PDF / IMAGE + CLOUD NOTES)
    ========================================================================== */
 function normalizeSummaryResult(raw) {
   const obj = raw && typeof raw === 'object' ? raw : {};
@@ -449,35 +678,57 @@ function normalizeSummaryResult(raw) {
           correction: String(p?.correction || ''),
           citation: String(p?.citation || '[Dokumen]')
         }))
-      : []
+      : [],
+    extractedNotes: String(obj.extractedNotes || '').trim()
   };
 }
 
 export async function generateDocumentSummary(doc, onProgress = null) {
-  const fullText = getDocumentTextForAi(doc);
-  if (!fullText) {
+  if (onProgress) {
+    onProgress('Menyiapkan berkas dokumen untuk pembacaan Native Multimodal Gemini...');
+  }
+
+  const { parts, hasNativePart, hasText } = await buildDocumentMultimodalParts(doc, 'documents', 56000);
+
+  if (!hasNativePart && !hasText) {
+    if (doc.fileType === 'pdf' && Number(doc.fileSize || 0) > MAX_NATIVE_PDF_BYTES) {
+      throw new AiError(
+        `Ukuran PDF (${formatFileSize(doc.fileSize)}) melebihi 14 MB dan tidak memiliki teks yang dapat diekstrak. Kompres PDF di bawah 14 MB lalu unggah ulang.`,
+        'PDF_TOO_LARGE',
+        false
+      );
+    }
     throw new AiError(
-      'Tidak ada teks terbaca dari dokumen ini. Jika ini PDF hasil scan gambar, coba salin teksnya atau gunakan PDF berbasis teks.',
-      'EMPTY_DOCUMENT',
+      'Berkas asli tidak ditemukan di perangkat ini dan catatan teks belum tersedia. Unggah ulang berkas PDF atau gambar tersebut untuk memproses rangkuman.',
+      'MISSING_LOCAL_BLOB',
       false
     );
   }
 
-  if (onProgress) onProgress('Menyusun rangkuman terstruktur, rumus sains, dan sitasi...');
-  const safeText = smartTrimText(fullText, 18000);
+  if (onProgress) {
+    onProgress(
+      hasNativePart
+        ? 'Membaca halaman, tabel, grafik, dan rumus secara Native Multimodal dengan Gemini...'
+        : 'Menyusun rangkuman terstruktur, rumus sains, dan sitasi...'
+    );
+  }
+
+  const needsVisualNotes = Boolean(doc.isVisualPdf) || !hasText || (doc.extractedText || '').length < 160;
+  const visualNotesRule = needsVisualNotes
+    ? `- extractedNotes: WAJIB isi catatan inti terstruktur per halaman/gambar (diawali [Hal. 1], [Hal. 2], atau [Gambar]) yang merangkum seluruh teks penting, tabel, angka, dan rumus LaTeX/mhchem dari berkas visual ini agar tersimpan permanen sebagai konteks lintas perangkat.`
+    : `- extractedNotes: boleh dikosongkan "" jika teks dokumen sudah utuh.`;
 
   const promptText = `
-ISI DOKUMEN "${doc.title}" (${(doc.fileType || 'FILE').toUpperCase()}):
-${safeText}
-
 TUGAS:
-Analisis dokumen belajar "${doc.title}" secara menyeluruh dan hasilkan rangkuman belajar terstruktur dalam format JSON.
+Analisis dokumen belajar "${doc.title}" (${(doc.fileType || 'FILE').toUpperCase()}) secara menyeluruh, termasuk seluruh isi halaman, tabel, diagram, rumus Matematika/Fisika, dan reaksi Kimia, lalu hasilkan rangkuman belajar terstruktur dalam format JSON.
+
 Instruksi spesifik:
 - executiveSummary: ringkasan padat 1 sampai 2 paragraf yang mencakup inti seluruh dokumen beserta sitasinya.
 - subtopics: daftar 3 sampai 8 nama sub-bab/topik spesifik yang dibahas di dokumen (selaras dengan judul pada keyConcepts agar mudah dinavigasi).
-- keyConcepts: 4 sampai 10 konsep utama beserta penjelasan runtut dan sitasi tepat (misalnya "[Hal. 3]", "[Slide 5]", atau "[Bagian 2]").
+- keyConcepts: 4 sampai 10 konsep utama beserta penjelasan runtut dan sitasi tepat (misalnya "[Hal. 3]", "[Slide 5]", "[Bagian 2]", atau "[Gambar]").
 - formulas: daftar seluruh rumus matematika, fisika, reaksi kimia, definisi formal, atau algoritma penting yang muncul. Jika materi non-eksakta, isi dengan definisi atau aturan kunci penting. Tulis rumus dengan LaTeX ($...$ / $$...$$) dan kimia dengan $\\ce{...}$.
 - pitfalls: 3 sampai 5 poin rawan salah yang sering mengecoh pelajar saat ujian pada materi ini beserta koreksinya dan sitasi.
+${visualNotesRule}
 
 WAJIB kembalikan objek JSON dengan struktur persis berikut:
 {
@@ -485,24 +736,31 @@ WAJIB kembalikan objek JSON dengan struktur persis berikut:
   "subtopics": ["string"],
   "keyConcepts": [{ "title": "string", "explanation": "string", "citation": "[Hal. 1]" }],
   "formulas": [{ "name": "string", "expression": "$$...$$", "notes": "string", "citation": "[Hal. 1]" }],
-  "pitfalls": [{ "mistake": "string", "correction": "string", "citation": "[Hal. 1]" }]
+  "pitfalls": [{ "mistake": "string", "correction": "string", "citation": "[Hal. 1]" }],
+  "extractedNotes": "string"
 }
 `.trim();
 
-  const res = await callGroq({
-    systemInstruction: `Anda adalah asisten studi akademis tingkat lanjut yang menyusun rangkuman akurat tanpa halusinasi.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-    messages: [{ role: 'user', content: promptText }],
-    expectJson: true,
-    temperature: 0.25,
-    maxTokens: 4096,
+  const parsed = await callGeminiJson({
+    systemInstruction: `Anda adalah asisten studi akademis tingkat lanjut berbasis Google Gemini Native Multimodal yang menyusun rangkuman super akurat tanpa halusinasi.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
+    contents: [{ role: 'user', parts: [...parts, { text: promptText }] }],
+    temperature: 0.2,
+    maxOutputTokens: 8192,
     onStatus: onProgress
   });
 
-  return normalizeSummaryResult(parseAiJson(res.text));
+  const normalized = normalizeSummaryResult(parsed);
+
+  // Simpan catatan visual per halaman ke extractedText bila sebelumnya kosong agar sinkron lintas device
+  if (normalized.extractedNotes && (!doc.extractedText || doc.extractedText.trim().length < 120)) {
+    doc.extractedText = normalized.extractedNotes;
+  }
+
+  return normalized;
 }
 
 /* ==========================================================================
-   3. QUIZ & EXAM QUESTION GENERATOR
+   3. QUIZ & EXAM QUESTION GENERATOR (MULTIMODAL + KISI-KISI + PINNED NOTE)
    ========================================================================== */
 function normalizeMcqAnswer(options, rawAnswer) {
   const ans = String(rawAnswer || '').trim();
@@ -561,7 +819,7 @@ function buildKisiBenchmarkPrompt(config) {
     );
   } else if (Array.isArray(config.kisiIndicators) && config.kisiIndicators.length > 0) {
     const listText = config.kisiIndicators
-      .slice(0, 35)
+      .slice(0, 40)
       .map(
         (ind) =>
           `- No. ${ind.nomor} (${ind.bab}${ind.levelKognitif ? `, ${ind.levelKognitif}` : ''}${ind.bentukSoal ? `, ${ind.bentukSoal}` : ''}): ${ind.indikator}`
@@ -590,20 +848,38 @@ export async function generateQuizQuestions(docs, config = {}) {
   const fallbackTitle = config.examPackTitle || docList[0]?.title || 'Materi Ujian';
   const fallbackIndNum = config.focusIndicator?.nomor || '';
 
-  const textBlocks = [];
+  const userParts = [];
   if (config.examMappedContext) {
-    textBlocks.push(`=== RANGKUMAN HASIL PEMETAAN KISI-KISI ===\n${smartTrimText(config.examMappedContext, 12000)}`);
+    userParts.push({
+      text: `=== RANGKUMAN HASIL PEMETAAN KISI-KISI ===\n${smartTrimText(config.examMappedContext, 22000)}`
+    });
   }
 
-  const remainingBudget = Math.max(4000, 16000 - (config.examMappedContext ? 8000 : 0));
-  const perDocChars = docList.length > 0 ? Math.max(2200, Math.floor(remainingBudget / docList.length)) : 0;
+  const remainingBudget = Math.max(8000, 32000 - (config.examMappedContext ? 12000 : 0));
+  const perDocChars = docList.length > 0 ? Math.max(3500, Math.floor(remainingBudget / docList.length)) : 0;
+  let attachedNativeCount = 0;
 
   for (const doc of docList) {
-    const readyText = getDocumentTextForAi(doc);
     const compactSummary = buildCompactSummaryContext(doc);
-    textBlocks.push(
-      `=== SUMBER DOKUMEN: ${doc.title || doc.fileName} ===\n${compactSummary}\n${smartTrimText(readyText, perDocChars)}`
-    );
+    const prefix = doc.examPackId ? 'examSources' : 'documents';
+    const docText = String(doc.extractedText || '').trim();
+
+    // Lampirkan berkas visual asli jika teksnya minim dan total lampiran masih aman (< 2 file)
+    if (!docText && attachedNativeCount < 2) {
+      const blob = await resolveDocumentBlob(doc, prefix);
+      const nativePart = blob ? await prepareNativeMultimodalPart({ fileBlob: blob, fileType: doc.fileType }) : null;
+      if (nativePart) {
+        attachedNativeCount += 1;
+        userParts.push({ text: `=== SUMBER VISUAL DOKUMEN: ${doc.title || doc.fileName} ===` });
+        userParts.push(nativePart);
+      }
+    }
+
+    if (compactSummary || docText) {
+      userParts.push({
+        text: `=== SUMBER DOKUMEN: ${doc.title || doc.fileName} ===\n${compactSummary}\n${smartTrimText(docText, perDocChars)}`
+      });
+    }
   }
 
   const typeDirective = config.questionType === 'mcq'
@@ -615,8 +891,6 @@ export async function generateQuizQuestions(docs, config = {}) {
   const kisiDirective = buildKisiBenchmarkPrompt(config);
 
   const promptText = `
-${textBlocks.join('\n\n')}
-
 TUGAS:
 Buat tepat ${config.count || 10} soal evaluasi belajar berdasarkan sumber materi di atas.
 - Tingkat kesulitan: ${config.difficulty || 'Standar UAS'}.
@@ -647,15 +921,16 @@ WAJIB kembalikan objek JSON dengan format:
 }
 `.trim();
 
-  const res = await callGroq({
+  userParts.push({ text: promptText });
+
+  const parsed = await callGeminiJson({
     systemInstruction: `Anda adalah pembuat soal ujian profesional dengan ketelitian matematis dan ilmiah tinggi.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-    messages: [{ role: 'user', content: promptText }],
-    expectJson: true,
-    temperature: 0.35,
-    maxTokens: 6000
+    contents: [{ role: 'user', parts: userParts }],
+    temperature: 0.3,
+    maxOutputTokens: 8192
   });
 
-  return normalizeQuizList(parseAiJson(res.text), fallbackTitle, fallbackIndNum);
+  return normalizeQuizList(parsed, fallbackTitle, fallbackIndNum);
 }
 
 /* ==========================================================================
@@ -684,15 +959,13 @@ WAJIB kembalikan objek JSON persis:
 }
 `.trim();
 
-  const res = await callGroq({
+  const raw = await callGeminiJson({
     systemInstruction: `Anda adalah penilai esai akademis yang teliti terhadap konsep, satuan, dan langkah matematis.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-    messages: [{ role: 'user', content: prompt }],
-    expectJson: true,
+    contents: [{ role: 'user', parts: [{ text: prompt }] }],
     temperature: 0.15,
-    maxTokens: 1200
+    maxOutputTokens: 1600
   });
 
-  const raw = parseAiJson(res.text);
   const score = Math.max(0, Math.min(100, Math.round(Number(raw?.score || 0))));
   return {
     score,
@@ -706,8 +979,8 @@ WAJIB kembalikan objek JSON persis:
    5. FLASHCARDS EXTRACTOR
    ========================================================================== */
 export async function generateFlashcards(doc, existingFronts = []) {
-  const readyText = getDocumentTextForAi(doc);
   const compactSummary = buildCompactSummaryContext(doc);
+  const { parts } = await buildDocumentMultimodalParts(doc, 'documents', 28000);
 
   const avoidText = existingFronts.length
     ? `\nHindari mengulang pertanyaan yang sudah ada ini:\n- ${existingFronts.slice(0, 25).join('\n- ')}`
@@ -715,9 +988,6 @@ export async function generateFlashcards(doc, existingFronts = []) {
 
   const promptText = `
 ${compactSummary}
-
-TEKS DOKUMEN:
-${smartTrimText(readyText, 14000)}
 
 TUGAS:
 Ekstrak 8 sampai 12 flashcard belajar bernilai tinggi dari dokumen ini (definisi inti, rumus matematika/fisika, reaksi kimia, perbedaan konsep, atau kasus khusus).
@@ -733,15 +1003,13 @@ WAJIB kembalikan objek JSON persis:
 }
 `.trim();
 
-  const res = await callGroq({
+  const parsed = await callGeminiJson({
     systemInstruction: `Anda merancang kartu Spaced Repetition (Active Recall) yang ringkas dan akurat.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-    messages: [{ role: 'user', content: promptText }],
-    expectJson: true,
-    temperature: 0.35,
-    maxTokens: 3200
+    contents: [{ role: 'user', parts: [...parts, { text: promptText }] }],
+    temperature: 0.3,
+    maxOutputTokens: 4096
   });
 
-  const parsed = parseAiJson(res.text);
   const cards = Array.isArray(parsed?.cards) ? parsed.cards : [];
   return cards
     .map((c) => ({
@@ -753,7 +1021,7 @@ WAJIB kembalikan objek JSON persis:
 }
 
 /* ==========================================================================
-   6. AI TUTOR CHATBOX (DIRECT / SOCRATIC / FEYNMAN + PINNED NOTE)
+   6. AI TUTOR CHATBOX (DIRECT / SOCRATIC / FEYNMAN + NATIVE VISION + PINNED NOTE)
    ========================================================================== */
 function getTutorSystemPrompt(mode, doc, pinnedNote = '', examPackContext = '') {
   const modeInstructions = {
@@ -778,7 +1046,7 @@ function getTutorSystemPrompt(mode, doc, pinnedNote = '', examPackContext = '') 
   };
 
   const contextBlock = examPackContext
-    ? `KONTEKS PAKET PERSIAPAN UJIAN (KISI-KISI AKTIF):\n${smartTrimText(examPackContext, 11000)}`
+    ? `KONTEKS PAKET PERSIAPAN UJIAN (KISI-KISI AKTIF):\n${smartTrimText(examPackContext, 18000)}`
     : buildCompactSummaryContext(doc) ||
       'Belum ada dokumen yang dipilih. Jawab secara akurat sesuai kaidah ilmiah sambil menyarankan pengguna mengunggah dokumen atau paket kisi-kisi untuk sitasi spesifik.';
 
@@ -804,67 +1072,114 @@ export async function sendTutorMessage({
   pinnedNote = '',
   examPackContext = ''
 }) {
-  const imageNote = attachedImage?.name
-    ? `\n[Pengguna melampirkan gambar "${attachedImage.name}". Jika pertanyaan bergantung pada isi gambar, beri tahu pengguna bahwa gambar dilampirkan dan minta mereka menuliskan teks atau angka pada gambar bila belum terlihat pada konteks teks.]`
-    : '';
-
   const finalPrompt = quotedText
-    ? `[Kutipan yang diblok pengguna dari rangkuman:\n"${quotedText}"]\n\nPertanyaan pengguna: ${userMessage}${imageNote}`
-    : `${userMessage}${imageNote}`;
+    ? `[Kutipan yang diblok pengguna dari rangkuman:\n"${quotedText}"]\n\nPertanyaan pengguna: ${userMessage}`
+    : userMessage;
 
-  const messages = [];
+  const contents = [];
 
   if (doc && !examPackContext) {
-    const readyText = getDocumentTextForAi(doc);
+    const readyText = String(doc.extractedText || '').trim();
     if (readyText) {
-      messages.push({
+      contents.push({
         role: 'user',
-        content: `Referensi dokumen utama (${doc.title}):\n${smartTrimText(readyText, 9500)}`
+        parts: [{ text: `Referensi dokumen utama (${doc.title}):\n${smartTrimText(readyText, 18000)}` }]
       });
-      messages.push({
-        role: 'assistant',
-        content: 'Dokumen referensi telah diterima. Saya siap membantu sesuai mode belajar yang dipilih.'
+      contents.push({
+        role: 'model',
+        parts: [{ text: 'Dokumen referensi telah diterima. Saya siap membantu sesuai mode belajar yang dipilih.' }]
       });
+    } else if (doc.fileType === 'image' || doc.fileType === 'pdf') {
+      const blob = await resolveDocumentBlob(doc, 'documents');
+      const nativePart = blob ? await prepareNativeMultimodalPart({ fileBlob: blob, fileType: doc.fileType }) : null;
+      if (nativePart) {
+        contents.push({
+          role: 'user',
+          parts: [nativePart, { text: `Ini adalah dokumen referensi utama (${doc.title}).` }]
+        });
+        contents.push({
+          role: 'model',
+          parts: [{ text: 'Berkas referensi telah diterima. Silakan ajukan pertanyaan Anda.' }]
+        });
+      }
     }
   }
 
   const recentHistory = history.slice(-10);
   for (const msg of recentHistory) {
-    const role = msg.role === 'user' ? 'user' : 'assistant';
+    const role = msg.role === 'user' ? 'user' : 'model';
     const textBody = msg.quotedText
       ? `[Kutipan materi: "${msg.quotedText}"]\n${msg.content}`
       : msg.content;
-    messages.push({ role, content: textBody });
+    contents.push({ role, parts: [{ text: textBody }] });
   }
 
-  messages.push({ role: 'user', content: finalPrompt });
+  const currentParts = [];
+  if (attachedImage && attachedImage.base64 && attachedImage.mimeType) {
+    currentParts.push({
+      inlineData: {
+        mimeType: attachedImage.mimeType,
+        data: attachedImage.base64
+      }
+    });
+  }
+  currentParts.push({ text: finalPrompt });
 
-  const res = await callGroq({
+  contents.push({ role: 'user', parts: currentParts });
+
+  const res = await callGemini({
     systemInstruction: getTutorSystemPrompt(mode, doc, pinnedNote, examPackContext),
-    messages,
+    contents,
     expectJson: false,
     temperature: mode === 'feynman' ? 0.3 : 0.45,
-    maxTokens: 2500
+    maxOutputTokens: 3200
   });
 
   return res.text;
 }
 
 /* ==========================================================================
-   7. EXAM PREP 3-STAGE SEPARATE SCANNING PIPELINE
+   7. EXAM PREP 3-STAGE SEPARATE SCANNING PIPELINE (NATIVE MULTIMODAL GEMINI)
    ========================================================================== */
-export async function extractKisiKisiStructure(kisiFileDoc, onProgress = null) {
-  const readyText = getDocumentTextForAi(kisiFileDoc);
-  if (!readyText) {
-    throw new AiError('Isi file kisi-kisi tidak dapat dibaca. Coba unggah PDF teks, Word, atau teks.', 'EMPTY_KISI', false);
+
+// STAGE 1: Extract Structured Kisi-Kisi Indicators from 1 File (Native PDF/Image/Text)
+export async function extractKisiKisiStructure(kisiFileDoc, onProgress = null, packId = '') {
+  if (onProgress) {
+    onProgress('Menyiapkan file kisi-kisi untuk pemindaian Native Multimodal Gemini...');
+  }
+
+  const blob = kisiFileDoc.fileBlob instanceof Blob
+    ? kisiFileDoc.fileBlob
+    : packId
+      ? await getLocalBlob(`kisi:${packId}`)
+      : null;
+
+  if (blob) kisiFileDoc.fileBlob = blob;
+
+  const nativePart = blob ? await prepareNativeMultimodalPart({ fileBlob: blob, fileType: kisiFileDoc.fileType }) : null;
+  const textContent = String(kisiFileDoc.extractedText || '').trim();
+
+  if (!nativePart && !textContent) {
+    throw new AiError(
+      'Isi file kisi-kisi tidak ditemukan. Pilih ulang file kisi-kisi (PDF, Word, PPT, gambar tabel, atau teks) dari perangkat Anda.',
+      'EMPTY_KISI',
+      false
+    );
+  }
+
+  const userParts = [];
+  if (nativePart) {
+    userParts.push(nativePart);
+  }
+  if (textContent) {
+    userParts.push({
+      text: `TEKS KISI-KISI (${kisiFileDoc.fileName || 'Kisi-Kisi'}):\n${smartTrimText(textContent, 36000)}`
+    });
   }
 
   const promptText = `
-ISI FILE KISI-KISI (${kisiFileDoc.fileName || 'Kisi-Kisi'}):
-${smartTrimText(readyText, 18000)}
-
 TUGAS:
-Pindai dokumen Kisi-Kisi Ujian ini secara teliti (termasuk struktur tabel, nomor soal/indikator, dan rumus sains dalam LaTeX/mhchem).
+Pindai dokumen Kisi-Kisi Ujian "${kisiFileDoc.fileName || 'Kisi-Kisi'}" secara teliti (termasuk struktur tabel, nomor soal/indikator, dan rumus sains dalam LaTeX/mhchem).
 Ekstrak SELURUH poin atau nomor indikator kisi-kisi ke dalam JSON terstruktur:
 - nomor: nomor soal atau nomor urut indikator sesuai dokumen (misal "1", "2", "1-3", atau "A.1").
 - bab: nama bab, materi pokok, atau kompetensi dasar.
@@ -889,16 +1204,16 @@ WAJIB kembalikan objek JSON persis:
 }
 `.trim();
 
-  const res = await callGroq({
-    systemInstruction: `Anda adalah ekstraktor dokumen kisi-kisi ujian yang sangat presisi dan jujur.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-    messages: [{ role: 'user', content: promptText }],
-    expectJson: true,
+  userParts.push({ text: promptText });
+
+  const parsed = await callGeminiJson({
+    systemInstruction: `Anda adalah ekstraktor dokumen kisi-kisi ujian berbasis Google Gemini Native Multimodal yang sangat presisi dan jujur.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
+    contents: [{ role: 'user', parts: userParts }],
     temperature: 0.15,
-    maxTokens: 4500,
+    maxOutputTokens: 8192,
     onStatus: onProgress
   });
 
-  const parsed = parseAiJson(res.text);
   const list = Array.isArray(parsed?.indicators) ? parsed.indicators : [];
 
   return list
@@ -918,31 +1233,18 @@ WAJIB kembalikan objek JSON persis:
     .filter((ind) => ind.indikator.length > 0);
 }
 
-function splitTextIntoChunks(text, chunkSize = 13500) {
-  const clean = String(text || '').trim();
-  if (!clean) return [];
-  if (clean.length <= chunkSize) return [clean];
-
-  const chunks = [];
-  let cursor = 0;
-  while (cursor < clean.length && chunks.length < 3) {
-    let end = Math.min(clean.length, cursor + chunkSize);
-    if (end < clean.length) {
-      const breakIdx = clean.lastIndexOf('\n\n', end);
-      if (breakIdx > cursor + Math.floor(chunkSize * 0.6)) {
-        end = breakIdx;
-      }
-    }
-    chunks.push(clean.slice(cursor, end).trim());
-    cursor = end;
-  }
-  return chunks.filter(Boolean);
-}
-
+// STAGE 2: Separate Deep Scan of ONE Source File Against All Indicators (Native Multimodal Gemini)
 export async function scanSingleSourceAgainstIndicators(sourceDoc, indicators, onProgress = null) {
   const safeFileName = sourceDoc.fileName || sourceDoc.title || 'Dokumen';
-  const readyText = getDocumentTextForAi(sourceDoc);
-  if (!readyText) return [];
+  const { parts, hasNativePart, hasText } = await buildDocumentMultimodalParts(sourceDoc, 'examSources', 48000);
+
+  if (!hasNativePart && !hasText) {
+    throw new AiError(
+      `Berkas asli "${safeFileName}" tidak tersedia di perangkat ini dan teks ekstraksinya kosong. Hapus lalu unggah ulang file ini untuk memindai ulang.`,
+      'MISSING_SOURCE_BLOB',
+      false
+    );
+  }
 
   const compactIndicators = indicators.map((ind) => ({
     indicatorId: ind.id,
@@ -952,25 +1254,19 @@ export async function scanSingleSourceAgainstIndicators(sourceDoc, indicators, o
     kataKunci: ind.kataKunci || []
   }));
 
-  const chunks = splitTextIntoChunks(readyText, 13500);
   const validIds = new Set(indicators.map((i) => i.id));
   const nomorToId = new Map(indicators.map((i) => [String(i.nomor).trim().toLowerCase(), i.id]));
-  const mergedByIndicator = new Map();
 
-  for (let cIdx = 0; cIdx < chunks.length; cIdx += 1) {
-    const chunkLabel = chunks.length > 1 ? ` (Bagian ${cIdx + 1}/${chunks.length})` : '';
-    const promptText = `
-ISI DOKUMEN "${safeFileName}"${chunkLabel}:
-${chunks[cIdx]}
-
-DAFTAR INDIKATOR KISI-KISI (FILTER EKSTRAKSI):
+  const promptText = `
+DAFTAR INDIKATOR KISI-KISI (FILTER EKSTRAKSI UNTUK FILE "${safeFileName}"):
 ${JSON.stringify(compactIndicators)}
 
 ATURAN KETAT ANTI-HALUSINASI:
-1. Cari dan ekstrak HANYA konsep, definisi, rumus matematika/fisika ($...$ / $$...$$), reaksi kimia ($\\ce{...}$), contoh kasus, dan fakta yang BENAR-BENAR ADA di dalam teks dokumen "${safeFileName}" di atas.
-2. DILARANG mengarang atau mengisi indikator yang materinya tidak dibahas di dokumen ini. Jika tidak ada yang cocok, kembalikan { "findings": [] }.
-3. Field "depth" diisi "complete" jika dokumen membahas indikator secara memadai, atau "partial" jika hanya menyinggung sebagian.
-4. Field "citation" WAJIB menyertakan nama file dan lokasi persis, contoh: "[${safeFileName} • Hal. 4]" atau "[${safeFileName} • Slide 6]" atau "[${safeFileName}]".
+1. Baca berkas materi "${safeFileName}" di atas (termasuk tabel, grafik, gambar, dan rumus sains) secara menyeluruh.
+2. Cari dan ekstrak HANYA konsep, definisi, rumus matematika/fisika ($...$ / $$...$$), reaksi kimia ($\\ce{...}$), contoh kasus, dan fakta yang BENAR-BENAR ADA di dalam dokumen "${safeFileName}".
+3. DILARANG mengarang atau mengisi indikator yang materinya tidak dibahas di dokumen ini. Jika tidak ada yang cocok, kembalikan { "findings": [] }.
+4. Field "depth" diisi "complete" jika dokumen membahas indikator secara memadai, atau "partial" jika hanya menyinggung sebagian.
+5. Field "citation" WAJIB menyertakan nama file dan lokasi persis, contoh: "[${safeFileName} • Hal. 4]" atau "[${safeFileName} • Slide 6]" atau "[${safeFileName}]".
 
 WAJIB kembalikan objek JSON persis:
 {
@@ -987,54 +1283,66 @@ WAJIB kembalikan objek JSON persis:
 }
 `.trim();
 
-    const res = await callGroq({
-      systemInstruction: `Anda adalah pemindai ekstraksi materi ujian yang jujur dan ketat terhadap sumber dokumen.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-      messages: [{ role: 'user', content: promptText }],
-      expectJson: true,
-      temperature: 0.15,
-      maxTokens: 4200,
-      onStatus: onProgress
-    });
+  const parsed = await callGeminiJson({
+    systemInstruction: `Anda adalah pemindai ekstraksi materi ujian Native Multimodal yang jujur dan ketat terhadap sumber dokumen.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
+    contents: [{ role: 'user', parts: [...parts, { text: promptText }] }],
+    temperature: 0.15,
+    maxOutputTokens: 8192,
+    onStatus: onProgress
+  });
 
-    const parsed = parseAiJson(res.text);
-    const rawFindings = Array.isArray(parsed?.findings) ? parsed.findings : [];
+  const rawFindings = Array.isArray(parsed?.findings) ? parsed.findings : [];
+  const mergedByIndicator = new Map();
 
-    rawFindings.forEach((f) => {
-      let resolvedId = String(f?.indicatorId || '').trim();
-      if (!validIds.has(resolvedId)) {
-        const byNum = nomorToId.get(String(f?.nomor || '').trim().toLowerCase());
-        if (byNum) resolvedId = byNum;
-      }
-      if (!validIds.has(resolvedId)) return;
+  rawFindings.forEach((f) => {
+    let resolvedId = String(f?.indicatorId || '').trim();
+    if (!validIds.has(resolvedId)) {
+      const byNum = nomorToId.get(String(f?.nomor || '').trim().toLowerCase());
+      if (byNum) resolvedId = byNum;
+    }
+    if (!validIds.has(resolvedId)) return;
 
-      const content = String(f?.content || '').trim();
-      if (!content) return;
+    const content = String(f?.content || '').trim();
+    if (!content) return;
 
-      const findingObj = {
-        indicatorId: resolvedId,
-        nomor: String(f?.nomor || '').trim(),
-        depth: f?.depth === 'partial' ? 'partial' : 'complete',
-        content,
-        formulas: Array.isArray(f?.formulas) ? f.formulas.map(String).filter(Boolean) : [],
-        citation: String(f?.citation || `[${safeFileName}]`).trim(),
-        sourceId: sourceDoc.id,
-        sourceFileName: safeFileName
-      };
+    const findingObj = {
+      indicatorId: resolvedId,
+      nomor: String(f?.nomor || '').trim(),
+      depth: f?.depth === 'partial' ? 'partial' : 'complete',
+      content,
+      formulas: Array.isArray(f?.formulas) ? f.formulas.map(String).filter(Boolean) : [],
+      citation: String(f?.citation || `[${safeFileName}]`).trim(),
+      sourceId: sourceDoc.id,
+      sourceFileName: safeFileName
+    };
 
-      if (mergedByIndicator.has(resolvedId)) {
-        const prev = mergedByIndicator.get(resolvedId);
-        prev.depth = prev.depth === 'complete' || findingObj.depth === 'complete' ? 'complete' : 'partial';
-        prev.content = `${prev.content}\n\n${findingObj.content}`;
-        prev.formulas = [...new Set([...prev.formulas, ...findingObj.formulas])];
-      } else {
-        mergedByIndicator.set(resolvedId, findingObj);
-      }
-    });
+    if (mergedByIndicator.has(resolvedId)) {
+      const prev = mergedByIndicator.get(resolvedId);
+      prev.depth = prev.depth === 'complete' || findingObj.depth === 'complete' ? 'complete' : 'partial';
+      prev.content = `${prev.content}\n\n${findingObj.content}`;
+      prev.formulas = [...new Set([...prev.formulas, ...findingObj.formulas])];
+    } else {
+      mergedByIndicator.set(resolvedId, findingObj);
+    }
+  });
+
+  // Simpan ringkasan temuan sebagai extractedText cadangan bila file visual belum punya teks cloud
+  const finalFindings = Array.from(mergedByIndicator.values());
+  if (!hasText && finalFindings.length > 0 && sourceDoc.id) {
+    sourceDoc.extractedText = finalFindings
+      .map((f) => `${f.citation}\n${f.content}`)
+      .join('\n\n');
+    try {
+      await putItem('examSources', sourceDoc);
+    } catch {
+      // Abaikan kegagalan cache non-kritis
+    }
   }
 
-  return Array.from(mergedByIndicator.values());
+  return finalFindings;
 }
 
+// STAGE 3: Synthesize Unified Cross-Document Summary per Indicator & Gap Check
 function buildDeterministicFallbackSummary(findings) {
   if (!findings || findings.length === 0) return '';
   return findings
@@ -1086,7 +1394,7 @@ export async function synthesizeExamPackMap(indicators, allSources, onProgress =
   });
 
   const withFindings = updatedIndicators.filter((ind) => (findingsByIndicator.get(ind.id) || []).length > 0);
-  const batchSize = 4;
+  const batchSize = 5;
 
   for (let i = 0; i < withFindings.length; i += batchSize) {
     const batch = withFindings.slice(i, i + batchSize);
@@ -1115,7 +1423,7 @@ ${JSON.stringify(batchPayload)}
 
 Aturan wajib:
 1. Pertahankan seluruh rumus matematika/fisika ($...$ atau $$...$$), reaksi kimia ($\\ce{...}$), dan blok kode bila ada.
-2. Wajib pertahankan badge sitasi lintas dokumen pada setiap poin penting, misalnya [Bab 2 VOC.pdf • Hal. 4] atau [Catatan Kelas.md].
+2. Wajib pertahankan badge sitasi lintas dokumen pada setiap poin penting, misalnya [Bab 2 VOC.pdf • Hal. 4] atau [Catatan Kelas.jpg].
 3. Tentukan "coverageStatus":
    - "covered" jika materi sudah memadai untuk menjawab indikator kisi-kisi tersebut.
    - "partial" jika materi yang ditemukan masih sepotong atau kurang lengkap terhadap tuntutan indikator.
@@ -1134,16 +1442,14 @@ WAJIB kembalikan objek JSON persis:
 `.trim();
 
     try {
-      const res = await callGroq({
+      const parsed = await callGeminiJson({
         systemInstruction: `Anda menyintesis catatan ujian lintas dokumen secara presisi tanpa menambah fakta luar.\n${SCIENCE_FORMAT_RULES}\n${STRICT_JSON_RULES}`,
-        messages: [{ role: 'user', content: promptText }],
-        expectJson: true,
+        contents: [{ role: 'user', parts: [{ text: promptText }] }],
         temperature: 0.2,
-        maxTokens: 4200,
+        maxOutputTokens: 8192,
         onStatus: onProgress
       });
 
-      const parsed = parseAiJson(res.text);
       const synthList = Array.isArray(parsed?.synthesized) ? parsed.synthesized : [];
       synthList.forEach((item) => {
         const target = updatedIndicators.find((ind) => ind.id === item.indicatorId);
@@ -1155,7 +1461,7 @@ WAJIB kembalikan objek JSON persis:
         }
       });
     } catch {
-      // Tetap gunakan rangkuman terstruktur hasil pemindaian per file
+      // Fallback aman: tetap pertahankan rangkuman terstruktur hasil pemindaian per file
     }
   }
 
