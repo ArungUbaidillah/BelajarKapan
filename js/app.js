@@ -1,13 +1,5 @@
 /* ==========================================================================
-   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (FULL GEMINI CLOUD EDITION)
-   Connects:
-   - Auto-Heal Model Gemini saat Boot (anti sisa setting Groq / dash ilegal)
-   - Firebase Auth Gate (Username + Password Virtual Email, No Email UI)
-   - Cloud Firestore Per-User Sync + IndexedDB Local Blob Recovery
-   - Sidebar Beranda Button + Summary Card Close (x) Button + Clean Home
-   - Full Gemini Native Multimodal (PDF <= 14 MB, Gambar, DOCX, PPTX, TXT)
-   - Dual-Mode Sidebar ("Belajar" vs "Persiapan Ujian") & Dynamic Nav Bars
-   - Interactive Topic Chips, Pinned Note, Highlight-to-Ask & Tutor AI
+   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (FULL GEMINI SELF-HEALING)
    ========================================================================== */
 
 import {
@@ -47,9 +39,12 @@ import {
   getGeminiSettings,
   saveGeminiSettings,
   getGeminiConnectionInfo,
+  fetchAvailableGeminiModels,
   testApiConnection,
   generateDocumentSummary,
-  sendTutorMessage
+  sendTutorMessage,
+  DEFAULT_PRIMARY_MODEL,
+  DEFAULT_FALLBACK_MODEL
 } from './ai-agent.js';
 import { createQuizExamController } from './quiz-exam.js';
 import { createFlashcardsController } from './flashcards.js';
@@ -848,7 +843,6 @@ function renderSummaryView() {
 }
 
 async function processDocumentSummary(doc) {
-  // Ambil kembali Blob lokal dari IndexedDB bila sebelumnya gagal atau dimuat ulang
   if (!(doc.fileBlob instanceof Blob) && (doc.fileType === 'pdf' || doc.fileType === 'image')) {
     const localBlob = await getLocalBlob(`documents:${doc.id}`);
     if (localBlob instanceof Blob) {
@@ -901,7 +895,7 @@ async function processDocumentSummary(doc) {
 }
 
 /* ==========================================================================
-   DOCUMENT PREVIEW (LOCAL BLOB PDF.js 3.11.174 CMAP OR CLOUD EXTRACTED TEXT)
+   DOCUMENT PREVIEW
    ========================================================================== */
 async function renderPdfPage(pageNum) {
   if (!state.pdfDoc || !docPreviewBody) return;
@@ -954,7 +948,7 @@ async function toggleDocumentPreview(forceClose = false) {
       await renderPdfPage(1);
       return;
     } catch {
-      // Fallback ke pratinjau teks hasil ekstraksi
+      // Fallback ke pratinjau teks
     }
   }
 
@@ -970,7 +964,7 @@ async function toggleDocumentPreview(forceClose = false) {
 }
 
 /* ==========================================================================
-   TUTOR AI CHAT (DIRECT / SOCRATIC / FEYNMAN + VISION + PINNED NOTE)
+   TUTOR AI CHAT
    ========================================================================== */
 function syncChatModeUI() {
   if (!chatModeToggle) return;
@@ -1179,7 +1173,7 @@ async function handleSendChat(overrideMessage = null) {
 }
 
 /* ==========================================================================
-   HIGHLIGHT-TO-ASK POPOVER (BOTH #summaryContainer AND #examMapContainer)
+   HIGHLIGHT-TO-ASK POPOVER
    ========================================================================== */
 function hideHighlightPopover() {
   if (highlightPopover) highlightPopover.hidden = true;
@@ -1282,7 +1276,7 @@ async function refreshFlashcards() {
 }
 
 /* ==========================================================================
-   UPLOAD MODAL, SETTINGS MODAL (FULL GEMINI) & LOGOUT FLOW
+   UPLOAD MODAL, SETTINGS MODAL (DYNAMIC LIVE MODELS) & LOGOUT FLOW
    ========================================================================== */
 function openUploadModalWithFile(file = null) {
   const sel = document.getElementById('uploadSubjectSelect');
@@ -1334,22 +1328,67 @@ function refreshAiStatusBanner(overrideKey = null) {
   }
 }
 
-function populateSettingsModal() {
+function syncModelDropdownOptions(models = [], selectedPrimary = '', selectedFallback = '') {
+  const modelSel = document.getElementById('modelSelect');
+  const fallbackSel = document.getElementById('fallbackModelSelect');
+  const merged = [...new Set([
+    ...models,
+    selectedPrimary,
+    selectedFallback,
+    DEFAULT_PRIMARY_MODEL,
+    DEFAULT_FALLBACK_MODEL
+  ].filter(Boolean))];
+
+  if (modelSel) {
+    modelSel.innerHTML = merged
+      .map((id, idx) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}${idx === 0 ? ' (Rekomendasi)' : ''}</option>`)
+      .join('');
+    if (selectedPrimary && merged.includes(selectedPrimary)) {
+      modelSel.value = selectedPrimary;
+    }
+  }
+
+  if (fallbackSel) {
+    fallbackSel.innerHTML = merged
+      .map((id) => `<option value="${escapeHtml(id)}">${escapeHtml(id)}</option>`)
+      .join('');
+    if (selectedFallback && merged.includes(selectedFallback)) {
+      fallbackSel.value = selectedFallback;
+    } else if (merged.length > 1) {
+      fallbackSel.value = merged[1];
+    }
+  }
+}
+
+async function populateSettingsModal() {
   const appSettings = getSettings();
   const geminiSettings = getGeminiSettings();
   const keyInput = document.getElementById('apiKeyInput');
-  const modelSel = document.getElementById('modelSelect');
-  const fallbackSel = document.getElementById('fallbackModelSelect');
   const testResult = document.getElementById('apiTestResult');
 
   if (keyInput) keyInput.value = geminiSettings.apiKey || '';
-  if (modelSel) modelSel.value = geminiSettings.model || 'gemini-2.5-flash';
-  if (fallbackSel) fallbackSel.value = geminiSettings.fallbackModel || 'gemini-2.5-flash-lite';
   if (testResult) testResult.hidden = true;
+
+  syncModelDropdownOptions(
+    geminiSettings.discoveredModels || [],
+    geminiSettings.model || DEFAULT_PRIMARY_MODEL,
+    geminiSettings.fallbackModel || DEFAULT_FALLBACK_MODEL
+  );
 
   refreshAiStatusBanner();
   updateUserAccountPill();
   applyAmbientMotion(appSettings.ambientMotion !== false);
+
+  // Diam-diam segarkan daftar model aktif jika API key pribadi sudah diisi
+  if (geminiSettings.apiKey) {
+    const live = await fetchAvailableGeminiModels(geminiSettings.apiKey);
+    if (live.length > 0) {
+      const latest = getGeminiSettings();
+      const chosenPrimary = live.includes(latest.model) ? latest.model : live[0];
+      const chosenFallback = live.includes(latest.fallbackModel) ? latest.fallbackModel : (live[1] || live[0]);
+      syncModelDropdownOptions(live, chosenPrimary, chosenFallback);
+    }
+  }
 }
 
 async function handleLogoutRequest() {
@@ -1444,29 +1483,25 @@ function bindGlobalEvents() {
   document.getElementById('btnToggleTheme')?.addEventListener('click', toggleThemePreference);
 
   document.getElementById('btnOpenSettings')?.addEventListener('click', () => {
-    populateSettingsModal();
     openModal('settingsModal');
+    populateSettingsModal();
   });
 
-  // Tombol Beranda & Wordmark Home
   btnSidebarHome?.addEventListener('click', goToHome);
   document.getElementById('brandHomeLink')?.addEventListener('click', (event) => {
     event.preventDefault();
     goToHome();
   });
 
-  // Logout Buttons
   document.getElementById('btnLogout')?.addEventListener('click', handleLogoutRequest);
   document.getElementById('btnLogoutSettings')?.addEventListener('click', handleLogoutRequest);
 
-  // Dual-Mode Sidebar Switcher
   sidebarModeToggle?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-app-mode]');
     if (!btn) return;
     setAppMode(btn.getAttribute('data-app-mode'));
   });
 
-  // Desktop Top Pill Bar & Mobile Floating Dock Navigation
   const handleDockClick = (event) => {
     const btn = event.target.closest('[data-view]');
     if (!btn) return;
@@ -1477,7 +1512,6 @@ function bindGlobalEvents() {
   desktopNavDock?.addEventListener('click', handleDockClick);
   mobileNavDock?.addEventListener('click', handleDockClick);
 
-  // Sidebar Mode Belajar Actions
   document.getElementById('btnOpenUpload')?.addEventListener('click', () => openUploadModalWithFile(null));
   document.getElementById('btnAddSubject')?.addEventListener('click', () => {
     const inp = document.getElementById('subjectNameInput');
@@ -1564,7 +1598,6 @@ function bindGlobalEvents() {
     }
   });
 
-  // Summary Toolbar, Preview & Pinned Note per Document
   document.getElementById('btnToggleReadingFont')?.addEventListener('click', (event) => {
     const current = getSettings().readingFont === 'sans' ? 'sans' : 'serif';
     const next = current === 'serif' ? 'sans' : 'serif';
@@ -1635,7 +1668,6 @@ function bindGlobalEvents() {
     }, 500);
   });
 
-  // Summary Container Delegation (Dropzone, Close x, Regenerate, Topic Chips)
   summaryContainer?.addEventListener('click', async (event) => {
     if (event.target.closest('#hubDropzone')) {
       openUploadModalWithFile(null);
@@ -1713,7 +1745,6 @@ function bindGlobalEvents() {
     if (file) openUploadModalWithFile(file);
   });
 
-  // Upload Modal Drag & Drop + Submit
   const uploadDropzone = document.getElementById('uploadDropzone');
   const uploadFileInput = document.getElementById('uploadFileInput');
 
@@ -1792,7 +1823,6 @@ function bindGlobalEvents() {
     }
   });
 
-  // Add Subject Form
   document.getElementById('subjectForm')?.addEventListener('submit', async (event) => {
     event.preventDefault();
     const nameInput = document.getElementById('subjectNameInput');
@@ -1808,7 +1838,7 @@ function bindGlobalEvents() {
     showToast(`Mata pelajaran "${name}" ditambahkan.`, 'success');
   });
 
-  // Settings Modal (Full Gemini Engine + Ambient Motion + Backup)
+  // Settings Modal (Self-Healing Gemini + Dynamic Live Model List)
   document.getElementById('btnToggleApiKeyVis')?.addEventListener('click', () => {
     const inp = document.getElementById('apiKeyInput');
     if (!inp) return;
@@ -1828,20 +1858,22 @@ function bindGlobalEvents() {
 
   document.getElementById('btnTestApi')?.addEventListener('click', async () => {
     const apiKey = (document.getElementById('apiKeyInput')?.value || '').trim();
-    const model = document.getElementById('modelSelect')?.value || 'gemini-2.5-flash';
+    const model = document.getElementById('modelSelect')?.value || DEFAULT_PRIMARY_MODEL;
     const resultEl = document.getElementById('apiTestResult');
 
     if (resultEl) {
       resultEl.hidden = false;
       resultEl.className = 'api-test-result';
-      resultEl.textContent = 'Menguji koneksi ke Google Gemini...';
+      resultEl.textContent = 'Mendeteksi model Gemini aktif dan menguji koneksi...';
     }
 
     try {
       const res = await testApiConnection(apiKey, model);
+      syncModelDropdownOptions(res.discoveredModels || [], res.model, res.fallbackModel);
+      refreshAiStatusBanner(apiKey);
       if (resultEl) {
         resultEl.className = 'api-test-result is-ok';
-        resultEl.textContent = `Koneksi berhasil (${res.latencyMs} ms). Model aktif: ${res.model} (${res.routeLabel}).`;
+        resultEl.textContent = `Koneksi berhasil (${res.latencyMs} ms). Model aktif otomatis: ${res.model} (${res.routeLabel}).`;
       }
     } catch (err) {
       if (resultEl) {
@@ -1854,8 +1886,8 @@ function bindGlobalEvents() {
   document.getElementById('settingsForm')?.addEventListener('submit', (event) => {
     event.preventDefault();
     const apiKey = (document.getElementById('apiKeyInput')?.value || '').trim();
-    const model = document.getElementById('modelSelect')?.value || 'gemini-2.5-flash';
-    const fallbackModel = document.getElementById('fallbackModelSelect')?.value || 'gemini-2.5-flash-lite';
+    const model = document.getElementById('modelSelect')?.value || DEFAULT_PRIMARY_MODEL;
+    const fallbackModel = document.getElementById('fallbackModelSelect')?.value || DEFAULT_FALLBACK_MODEL;
 
     saveGeminiSettings({ apiKey, model, fallbackModel });
     refreshAiStatusBanner();
@@ -1913,7 +1945,6 @@ function bindGlobalEvents() {
     }
   });
 
-  // Chat Panel Controls
   chatModeToggle?.addEventListener('click', (event) => {
     const btn = event.target.closest('[data-chat-mode]');
     if (!btn) return;
@@ -1986,7 +2017,6 @@ function bindGlobalEvents() {
     handleSendChat();
   });
 
-  // Highlight-to-Ask Popover Triggers
   document.addEventListener('mouseup', () => window.setTimeout(handleTextSelection, 10));
   document.addEventListener('touchend', () => window.setTimeout(handleTextSelection, 40));
   document.addEventListener('mousedown', (event) => {
@@ -2062,7 +2092,6 @@ async function handleAuthResolved({ user, uid, username }) {
    APPLICATION BOOTSTRAP
    ========================================================================== */
 function bootstrap() {
-  // Auto-heal sisa konfigurasi Groq / karakter dash ilegal sebelum modul lain berjalan
   autoHealGeminiSettings();
 
   initModalHandlers();
