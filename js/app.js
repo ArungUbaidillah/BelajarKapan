@@ -504,7 +504,7 @@ function renderStudyHubEmptyState() {
   summaryContainer.innerHTML = `
     <section class="study-hub">
       <div class="hub-header">
-        <h2 class="hub-display-title" id="hubHeroTitle">Ruang Kerja Belajar Pribadi</h2>
+        <h2 class="hub-display-title" id="hubHeroTitle">Belajar apa hari ini?</h2>
         <p class="hub-subtitle">Unggah PDF rumus sains, slide kuliah, catatan foto, atau masuk ke Mode Persiapan Ujian untuk memetakan kisi-kisi guru dari banyak dokumen sekaligus.</p>
       </div>
 
@@ -558,7 +558,7 @@ function renderStudyHubEmptyState() {
   `;
 
   const heroTitle = document.getElementById('hubHeroTitle');
-  if (heroTitle) scrambleHeroText(heroTitle, 'Ruang Kerja Belajar Pribadi');
+  if (heroTitle) scrambleHeroText(heroTitle, 'Belajar apa hari ini?');
 }
 
 function renderSummaryView() {
