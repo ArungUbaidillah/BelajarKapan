@@ -1,9 +1,9 @@
 /* ==========================================================================
    BELAJAR KAPAN: APPLE iOS LIQUID GLASS UI ENGINE
-   - Sliding Convex Glass Lens Indicator (Top Nav, Sidebar Mode, Chat Mode)
+   - Sliding Convex Glass Lens Indicator (Top Nav, Sidebar Mode, Auth, Chat)
    - RAF-Throttled Specular Border Spotlight (Desktop Fine Pointer Only)
    - Cycling 700ms Academic Text Scramble (Height-Locked Anti-Jump)
-   - Visibility Auto-Pause, Exam Mode Atmosphere Dimming & Idle Header Guard
+   - Visibility Auto-Pause, Exam Mode Dimming & Idle Top-Left Header Guard
    - Modals, Accessible Confirmation Dialog, Toasts & Reusable State Cards
    ========================================================================== */
 
@@ -21,11 +21,11 @@ const SPOTLIGHT_SELECTOR = [
   '.top-actions-capsule',
   '.sidebar',
   '.chat-panel',
+  '.auth-glass-card',
   '.summary-hero',
   '.summary-section-card',
   '.tonal-card',
   '.indicator-card',
-  '.hub-action-card',
   '.upload-slot-card',
   '.scan-visualizer-card'
 ].join(', ');
@@ -42,10 +42,12 @@ export function applyTheme(theme) {
     metaTheme.setAttribute('content', safeTheme === 'dark' ? '#060D13' : '#DAE6EE');
   }
 
-  const icon = document.getElementById('themeIconSidebar');
-  if (icon) {
-    icon.textContent = safeTheme === 'dark' ? 'light_mode' : 'dark_mode';
-  }
+  const iconName = safeTheme === 'dark' ? 'light_mode' : 'dark_mode';
+  const sidebarIcon = document.getElementById('themeIconSidebar');
+  if (sidebarIcon) sidebarIcon.textContent = iconName;
+
+  const authIcon = document.getElementById('themeIconAuth');
+  if (authIcon) authIcon.textContent = iconName;
 }
 
 export function applyAmbientMotion(enabled) {
@@ -81,7 +83,6 @@ function initLifecycleGuards() {
   if (lifecycleObserversBound) return;
   lifecycleObserversBound = true;
 
-  // Auto-pause moving coral aurora when browser tab is hidden
   const syncVisibility = () => {
     const hidden = Boolean(document.hidden);
     document.documentElement.setAttribute('data-tab-hidden', hidden ? 'true' : 'false');
@@ -90,7 +91,6 @@ function initLifecycleGuards() {
   document.addEventListener('visibilitychange', syncVisibility);
   syncVisibility();
 
-  // Keep body.exam-mode-active synchronized with html[data-exam-active]
   const htmlObserver = new MutationObserver(() => {
     const isExam = document.documentElement.getAttribute('data-exam-active') === 'true';
     document.body.classList.toggle('exam-mode-active', isExam);
@@ -100,7 +100,6 @@ function initLifecycleGuards() {
     attributeFilter: ['data-exam-active']
   });
 
-  // Hide duplicate top-left "Belajar Kapan" capsule when desktop sidebar is expanded & idle
   const titleEl = document.getElementById('workspaceTitle');
   const subEl = document.getElementById('workspaceSubtitle');
   if (titleEl && subEl) {
@@ -198,7 +197,7 @@ export function initSpotlightEffects() {
 /* ==========================================================================
    CYCLING ACADEMIC TEXT SCRAMBLE (700MS, HEIGHT-LOCKED ANTI-JUMP)
    ========================================================================== */
-export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
+export function stopHeroScramble() {
   if (heroScrambleIntervalId) {
     window.clearInterval(heroScrambleIntervalId);
     heroScrambleIntervalId = null;
@@ -207,6 +206,10 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
     window.cancelAnimationFrame(heroScrambleRafId);
     heroScrambleRafId = 0;
   }
+}
+
+export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
+  stopHeroScramble();
 
   const phrases = (Array.isArray(textOrList) ? textOrList : [textOrList])
     .map((t) => String(t || '').trim())
@@ -214,7 +217,6 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
 
   if (!el || !phrases.length) return;
 
-  // Kunci min-height berdasarkan kalimat tertinggi agar layout tidak melompat
   let maxHeight = 0;
   phrases.forEach((phrase) => {
     el.textContent = phrase;
@@ -231,16 +233,12 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
 
   const runScrambleTo = (targetText) => {
     if (!el.isConnected) {
-      if (heroScrambleIntervalId) {
-        window.clearInterval(heroScrambleIntervalId);
-        heroScrambleIntervalId = null;
-      }
+      stopHeroScramble();
       return;
     }
 
     if (document.body.classList.contains('exam-mode-active')) return;
 
-    // Jika Animasi Latar Dinamis dimatikan, tetap ganti teks langsung tanpa efek acak
     if (document.body.classList.contains('static-ambient')) {
       el.textContent = targetText;
       return;
@@ -289,8 +287,7 @@ export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
   if (repeatIntervalMs > 0) {
     heroScrambleIntervalId = window.setInterval(() => {
       if (!el.isConnected) {
-        window.clearInterval(heroScrambleIntervalId);
-        heroScrambleIntervalId = null;
+        stopHeroScramble();
         return;
       }
       if (document.hidden || document.body.classList.contains('exam-mode-active')) return;
