@@ -61,6 +61,11 @@ const CHAT_MODE_HINTS = {
   feynman: 'Jelaskan konsep dengan bahasa sendiri, lalu Tutor menilai akurasi 0% sampai 100%.'
 };
 
+const HERO_SCRAMBLE_PHRASES = [
+  'belajar apa hari ini?',
+  'mau belajar kapan woi'
+];
+
 const state = {
   appMode: 'study', // 'study' | 'exam-prep'
   activeView: 'summary',
@@ -504,7 +509,7 @@ function renderStudyHubEmptyState() {
   summaryContainer.innerHTML = `
     <section class="study-hub">
       <div class="hub-header">
-        <h2 class="hub-display-title" id="hubHeroTitle">Belajar apa hari ini?</h2>
+        <h2 class="hub-display-title" id="hubHeroTitle">${escapeHtml(HERO_SCRAMBLE_PHRASES[0])}</h2>
         <p class="hub-subtitle">Unggah PDF rumus sains, slide kuliah, catatan foto, atau masuk ke Mode Persiapan Ujian untuk memetakan kisi-kisi guru dari banyak dokumen sekaligus.</p>
       </div>
 
@@ -558,7 +563,9 @@ function renderStudyHubEmptyState() {
   `;
 
   const heroTitle = document.getElementById('hubHeroTitle');
-  if (heroTitle) scrambleHeroText(heroTitle, 'Belajar apa hari ini?');
+  if (heroTitle) {
+    scrambleHeroText(heroTitle, HERO_SCRAMBLE_PHRASES, 7000);
+  }
 }
 
 function renderSummaryView() {
