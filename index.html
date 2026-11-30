@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="id" data-theme="light" data-ambient-motion="active" data-exam-active="false">
+<html lang="id" data-theme="light" data-ambient-motion="active" data-exam-active="false" data-app-mode="study">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis AI untuk rangkuman bersitasi, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
+  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis AI untuk rangkuman bersitasi, persiapan ujian berbasis kisi-kisi multi-dokumen, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
   <meta name="theme-color" content="#D9E6EE">
   <title>Belajar Kapan | Ruang Kerja Belajar AI</title>
 
@@ -44,7 +44,7 @@
   <div class="app-shell" id="appShell">
     <div class="drawer-backdrop" id="sidebarBackdrop" hidden></div>
 
-    <!-- TOP FLOATING SPATIAL BAR (DESKTOP FLOATING CAPSULES / MOBILE COMPACT GLASS BAR) -->
+    <!-- TOP FLOATING SPATIAL BAR -->
     <header class="spatial-topbar">
       <div class="topbar-left">
         <button type="button" class="icon-btn glass-icon-btn sidebar-open-trigger" id="btnOpenSidebar" aria-label="Buka daftar materi" aria-controls="sidebar">
@@ -56,26 +56,48 @@
         </div>
       </div>
 
-      <!-- TIER 1 LIQUID GLASS: DESKTOP TOP FLOATING NAVIGATION CAPSULE -->
+      <!-- TIER 1 LIQUID GLASS: DYNAMIC DESKTOP TOP FLOATING NAVIGATION CAPSULE -->
       <nav class="glass-nav-dock liquid-glass glass-spotlight desktop-only" id="desktopNavDock" aria-label="Navigasi ruang kerja">
         <div class="dock-indicator" id="desktopDockIndicator" aria-hidden="true"></div>
-        <button type="button" class="nav-dock-btn is-active" data-view="summary" aria-current="page">
+
+        <!-- MODE: BELAJAR -->
+        <button type="button" class="nav-dock-btn is-active" data-mode-group="study" data-view="summary" aria-current="page">
           <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
           <span>Rangkuman</span>
         </button>
-        <button type="button" class="nav-dock-btn" data-view="quiz">
+        <button type="button" class="nav-dock-btn" data-mode-group="study" data-view="quiz">
           <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
           <span>Latihan &amp; Ujian</span>
         </button>
-        <button type="button" class="nav-dock-btn" data-view="flashcards">
+        <button type="button" class="nav-dock-btn" data-mode-group="study" data-view="flashcards">
           <span class="material-symbols-rounded" aria-hidden="true">style</span>
           <span>Flashcards</span>
-          <span class="nav-badge" id="dueBadgeDesktop" hidden>0</span>
+          <span class="nav-badge" id="dueBadgeDesktop" data-badge="due" hidden>0</span>
         </button>
-        <button type="button" class="nav-dock-btn" data-view="mistakes">
+        <button type="button" class="nav-dock-btn" data-mode-group="study" data-view="mistakes">
           <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
           <span>Bank Kesalahan</span>
-          <span class="nav-badge nav-badge-danger" id="mistakeBadgeDesktop" hidden>0</span>
+          <span class="nav-badge nav-badge-danger" id="mistakeBadgeDesktop" data-badge="mistakes" hidden>0</span>
+        </button>
+
+        <!-- MODE: PERSIAPAN UJIAN -->
+        <button type="button" class="nav-dock-btn" data-mode-group="exam-prep" data-view="exam-map" hidden>
+          <span class="material-symbols-rounded" aria-hidden="true">fact_check</span>
+          <span>Peta Kisi-Kisi</span>
+        </button>
+        <button type="button" class="nav-dock-btn" data-mode-group="exam-prep" data-view="exam-sources" hidden>
+          <span class="material-symbols-rounded" aria-hidden="true">folder_special</span>
+          <span>Sumber &amp; Celah</span>
+          <span class="nav-badge nav-badge-warn" id="examGapBadgeDesktop" data-badge="exam-gaps" hidden>0</span>
+        </button>
+        <button type="button" class="nav-dock-btn" data-mode-group="exam-prep" data-view="quiz" data-force-submode="exam" hidden>
+          <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+          <span>Simulasi Ujian</span>
+        </button>
+        <button type="button" class="nav-dock-btn" data-mode-group="exam-prep" data-view="mistakes" hidden>
+          <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
+          <span>Bank Kesalahan</span>
+          <span class="nav-badge nav-badge-danger" id="mistakeBadgeExamDesktop" data-badge="mistakes" hidden>0</span>
         </button>
       </nav>
 
@@ -99,8 +121,8 @@
 
     <!-- SPATIAL 3-WINDOW WORKSPACE BODY -->
     <div class="spatial-body">
-      <!-- LEFT FLOATING GLASS SIDEBAR -->
-      <aside class="sidebar frosted-surface" id="sidebar" aria-label="Navigasi Materi">
+      <!-- LEFT FLOATING GLASS SIDEBAR (DUAL-MODE: BELAJAR vs PERSIAPAN UJIAN) -->
+      <aside class="sidebar frosted-surface" id="sidebar" aria-label="Navigasi Materi dan Persiapan Ujian">
         <div class="sidebar-header">
           <a href="#summary" class="brand-wordmark" id="brandHomeLink" aria-label="Belajar Kapan Beranda">
             <span class="brand-title">Belajar Kapan</span>
@@ -115,47 +137,102 @@
           </div>
         </div>
 
-        <div class="sidebar-primary-action">
-          <button type="button" class="btn btn-primary btn-pill btn-full" id="btnOpenUpload">
-            <span class="material-symbols-rounded" aria-hidden="true">upload_file</span>
-            <span>Unggah Dokumen</span>
-          </button>
+        <!-- DUAL-MODE LIQUID GLASS SEGMENTED SWITCHER -->
+        <div class="sidebar-mode-wrap">
+          <div class="segmented-control segmented-two liquid-glass" id="sidebarModeToggle" role="tablist" aria-label="Pilih mode ruang kerja">
+            <div class="segmented-indicator" id="sidebarModeIndicator" aria-hidden="true"></div>
+            <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-app-mode="study">
+              <span class="material-symbols-rounded" aria-hidden="true">auto_stories</span>
+              <span>Belajar</span>
+            </button>
+            <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-app-mode="exam-prep">
+              <span class="material-symbols-rounded" aria-hidden="true">fact_check</span>
+              <span>Persiapan Ujian</span>
+            </button>
+          </div>
         </div>
 
-        <div class="sidebar-scroll">
-          <section class="sidebar-section" aria-labelledby="subjectsHeading">
-            <div class="sidebar-section-header">
-              <h2 id="subjectsHeading" class="sidebar-heading">Mata Pelajaran</h2>
-              <button type="button" class="icon-btn icon-btn-sm" id="btnAddSubject" aria-label="Tambah mata pelajaran">
-                <span class="material-symbols-rounded" aria-hidden="true">create_new_folder</span>
-              </button>
-            </div>
-            <ul class="subject-list" id="subjectList" role="list"></ul>
-          </section>
+        <!-- SIDEBAR PANE A: MODE BELAJAR (STRUKTUR LAMA UTUH) -->
+        <div class="sidebar-mode-pane" id="sidebarStudyPane">
+          <div class="sidebar-primary-action">
+            <button type="button" class="btn btn-primary btn-pill btn-full" id="btnOpenUpload">
+              <span class="material-symbols-rounded" aria-hidden="true">upload_file</span>
+              <span>Unggah Dokumen</span>
+            </button>
+          </div>
 
-          <section class="sidebar-section" aria-labelledby="documentsHeading">
-            <div class="sidebar-section-header">
-              <h2 id="documentsHeading" class="sidebar-heading">
-                Dokumen Belajar
-                <span class="count-pill" id="docCountBadge">0</span>
-              </h2>
-            </div>
+          <div class="sidebar-scroll">
+            <section class="sidebar-section" aria-labelledby="subjectsHeading">
+              <div class="sidebar-section-header">
+                <h2 id="subjectsHeading" class="sidebar-heading">Mata Pelajaran</h2>
+                <button type="button" class="icon-btn icon-btn-sm" id="btnAddSubject" aria-label="Tambah mata pelajaran">
+                  <span class="material-symbols-rounded" aria-hidden="true">create_new_folder</span>
+                </button>
+              </div>
+              <ul class="subject-list" id="subjectList" role="list"></ul>
+            </section>
 
-            <div class="sidebar-search">
-              <label for="docSearchInput" class="sr-only">Cari dokumen belajar</label>
-              <span class="material-symbols-rounded search-icon" aria-hidden="true">search</span>
-              <input type="search" id="docSearchInput" class="input-field input-search" placeholder="Cari judul dokumen..." autocomplete="off">
-            </div>
+            <section class="sidebar-section" aria-labelledby="documentsHeading">
+              <div class="sidebar-section-header">
+                <h2 id="documentsHeading" class="sidebar-heading">
+                  Dokumen Belajar
+                  <span class="count-pill" id="docCountBadge">0</span>
+                </h2>
+              </div>
 
-            <div class="document-list" id="documentList" role="list"></div>
-          </section>
+              <div class="sidebar-search">
+                <label for="docSearchInput" class="sr-only">Cari dokumen belajar</label>
+                <span class="material-symbols-rounded search-icon" aria-hidden="true">search</span>
+                <input type="search" id="docSearchInput" class="input-field input-search" placeholder="Cari judul dokumen..." autocomplete="off">
+              </div>
+
+              <div class="document-list" id="documentList" role="list"></div>
+            </section>
+          </div>
+        </div>
+
+        <!-- SIDEBAR PANE B: MODE PERSIAPAN UJIAN -->
+        <div class="sidebar-mode-pane" id="sidebarExamPane" hidden>
+          <div class="sidebar-primary-action">
+            <button type="button" class="btn btn-primary btn-pill btn-full" id="btnCreateExamPack">
+              <span class="material-symbols-rounded" aria-hidden="true">add_task</span>
+              <span>Buat Paket Ujian Baru</span>
+            </button>
+          </div>
+
+          <div class="sidebar-scroll">
+            <section class="sidebar-section" aria-labelledby="examFilterHeading">
+              <div class="sidebar-section-header">
+                <h2 id="examFilterHeading" class="sidebar-heading">Filter Mata Pelajaran</h2>
+                <button type="button" class="icon-btn icon-btn-sm" id="btnAddSubjectExam" aria-label="Tambah mata pelajaran">
+                  <span class="material-symbols-rounded" aria-hidden="true">create_new_folder</span>
+                </button>
+              </div>
+              <div class="select-wrap">
+                <label for="examPackSubjectFilter" class="sr-only">Filter paket ujian berdasarkan mata pelajaran</label>
+                <select id="examPackSubjectFilter" class="input-field select-compact">
+                  <option value="all">Semua Mata Pelajaran</option>
+                </select>
+              </div>
+            </section>
+
+            <section class="sidebar-section" aria-labelledby="examPacksHeading">
+              <div class="sidebar-section-header">
+                <h2 id="examPacksHeading" class="sidebar-heading">
+                  Paket Kisi-Kisi Ujian
+                  <span class="count-pill" id="examPackCountBadge">0</span>
+                </h2>
+              </div>
+              <div class="exam-pack-list" id="examPackList" role="list"></div>
+            </section>
+          </div>
         </div>
       </aside>
 
-      <!-- CENTER SPATIAL GLASS STAGE (TIER 2 OPTICAL FROSTED READING SURFACE) -->
+      <!-- CENTER SPATIAL GLASS STAGE -->
       <div class="workspace-column frosted-surface">
         <main class="workspace-main" id="mainContent" tabindex="-1">
-          <!-- VIEW 1: SUMMARY -->
+          <!-- VIEW 1: SUMMARY (MODE BELAJAR) -->
           <section class="workspace-view is-active" id="view-summary" data-view-panel="summary" aria-label="Rangkuman Materi">
             <div class="view-toolbar" id="summaryToolbar" hidden>
               <div class="toolbar-group">
@@ -165,17 +242,17 @@
                 </button>
                 <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleDocPreview" aria-expanded="false" aria-controls="docPreviewPanel">
                   <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
-                  <span>Pratinjau Dokumen</span>
+                  <span>Pratinjau</span>
                 </button>
               </div>
               <div class="toolbar-group">
                 <button type="button" class="btn btn-glass-subtle btn-sm" id="btnSummaryRegenerate">
                   <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
-                  <span>Buat Ulang Rangkuman</span>
+                  <span>Buat Ulang</span>
                 </button>
                 <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickQuiz">
                   <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
-                  <span>Buat Latihan Soal</span>
+                  <span>Buat Latihan</span>
                 </button>
                 <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickFlashcards">
                   <span class="material-symbols-rounded" aria-hidden="true">style</span>
@@ -203,10 +280,13 @@
               <div class="doc-preview-body" id="docPreviewBody"></div>
             </div>
 
+            <!-- PINNED NOTE CARD SLOT (PER DOKUMEN) -->
+            <div class="pinned-note-slot" id="summaryPinnedNoteSlot" hidden></div>
+
             <div class="reading-canvas font-serif" id="summaryContainer"></div>
           </section>
 
-          <!-- VIEW 2: QUIZ & EXAM SIMULATION -->
+          <!-- VIEW 2: QUIZ & EXAM SIMULATION (DIPAKAI DI BELAJAR & PERSIAPAN UJIAN) -->
           <section class="workspace-view" id="view-quiz" data-view-panel="quiz" aria-label="Latihan Soal dan Simulasi Ujian" hidden>
             <div class="view-subheader" id="quizModeHeader">
               <div class="segmented-control segmented-two liquid-glass" id="quizSubmodeToggle" role="tablist" aria-label="Pilih mode latihan atau simulasi ujian">
@@ -247,7 +327,7 @@
             <div class="flashcards-workspace" id="flashcardsContainer"></div>
           </section>
 
-          <!-- VIEW 4: MISTAKE VAULT -->
+          <!-- VIEW 4: MISTAKE VAULT (DIPAKAI DI BELAJAR & PERSIAPAN UJIAN) -->
           <section class="workspace-view" id="view-mistakes" data-view-panel="mistakes" aria-label="Bank Kesalahan" hidden>
             <div class="view-subheader wrap-subheader" id="mistakesHeader">
               <div class="subheader-info">
@@ -259,6 +339,12 @@
                   <label for="mistakeSubjectFilter" class="sr-only">Filter berdasarkan mata pelajaran</label>
                   <select id="mistakeSubjectFilter" class="input-field select-compact">
                     <option value="all">Semua Mata Pelajaran</option>
+                  </select>
+                </div>
+                <div class="select-wrap" id="mistakeExamPackFilterWrap" hidden>
+                  <label for="mistakeExamPackFilter" class="sr-only">Filter berdasarkan paket ujian</label>
+                  <select id="mistakeExamPackFilter" class="input-field select-compact">
+                    <option value="all">Semua Paket Ujian</option>
                   </select>
                 </div>
                 <div class="select-wrap">
@@ -278,10 +364,20 @@
 
             <div class="mistakes-workspace" id="mistakesContainer"></div>
           </section>
+
+          <!-- VIEW 5: PETA KISI-KISI (MODE PERSIAPAN UJIAN) -->
+          <section class="workspace-view" id="view-exam-map" data-view-panel="exam-map" aria-label="Peta Kisi-Kisi Ujian" hidden>
+            <div class="reading-canvas font-serif" id="examMapContainer"></div>
+          </section>
+
+          <!-- VIEW 6: SUMBER & CELAH (MODE PERSIAPAN UJIAN) -->
+          <section class="workspace-view" id="view-exam-sources" data-view-panel="exam-sources" aria-label="Sumber Materi dan Matriks Celah Kisi-Kisi" hidden>
+            <div class="exam-sources-workspace" id="examSourcesContainer"></div>
+          </section>
         </main>
       </div>
 
-      <!-- RIGHT FLOATING GLASS TUTOR PANEL (DESKTOP) / SLIDE-UP GLASS SHEET (MOBILE) -->
+      <!-- RIGHT FLOATING GLASS TUTOR PANEL -->
       <div class="drawer-backdrop" id="chatBackdrop" hidden></div>
       <aside class="chat-panel frosted-surface glass-spotlight" id="chatPanel" aria-label="Chatbox Tutor AI">
         <div class="sheet-handle-bar mobile-only-flex" aria-hidden="true">
@@ -295,7 +391,7 @@
               <p class="chat-context-label" id="chatDocContext">Belum ada materi aktif</p>
             </div>
             <div class="chat-header-actions">
-              <button type="button" class="icon-btn icon-btn-sm" id="btnClearChatHistory" aria-label="Hapus riwayat chat dokumen ini">
+              <button type="button" class="icon-btn icon-btn-sm" id="btnClearChatHistory" aria-label="Hapus riwayat chat aktif">
                 <span class="material-symbols-rounded" aria-hidden="true">delete_sweep</span>
               </button>
               <button type="button" class="icon-btn icon-btn-sm" id="btnCloseChatMobile" aria-label="Tutup panel Tutor AI">
@@ -348,7 +444,7 @@
               <span class="material-symbols-rounded" aria-hidden="true">add_photo_alternate</span>
             </button>
             <label for="chatInput" class="sr-only">Tulis pertanyaan untuk Tutor AI</label>
-            <textarea id="chatInput" class="chat-textarea" rows="1" placeholder="Tanyakan konsep atau rumus..."></textarea>
+            <textarea id="chatInput" class="chat-textarea" rows="1" placeholder="Tanya materi ini..."></textarea>
             <button type="submit" class="btn btn-primary btn-send" id="btnSendChat" aria-label="Kirim pesan ke Tutor AI">
               <span class="material-symbols-rounded" aria-hidden="true">arrow_upward</span>
             </button>
@@ -358,29 +454,55 @@
     </div>
   </div>
 
-  <!-- TIER 1 LIQUID GLASS (MOBILE < 900px): FLOATING CAPSULE DOCK + SIDE-BY-SIDE TUTOR AI GLASS BUTTON -->
+  <!-- TIER 1 LIQUID GLASS (MOBILE < 900px): DYNAMIC FLOATING CAPSULE DOCK + TUTOR AI BUTTON -->
   <div class="mobile-floating-bar mobile-only-flex" id="mobileFloatingBar">
     <nav class="mobile-glass-dock liquid-glass" id="mobileNavDock" aria-label="Navigasi utama mobile">
       <div class="dock-indicator mobile-dock-indicator" id="mobileDockIndicator" aria-hidden="true"></div>
-      <button type="button" class="mobile-dock-btn is-active" data-view="summary" aria-current="page">
+
+      <!-- MODE: BELAJAR -->
+      <button type="button" class="mobile-dock-btn is-active" data-mode-group="study" data-view="summary" aria-current="page">
         <span class="material-symbols-rounded" aria-hidden="true">menu_book</span>
         <span>Rangkuman</span>
       </button>
-      <button type="button" class="mobile-dock-btn" data-view="quiz">
+      <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="quiz">
         <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
         <span>Latihan</span>
       </button>
-      <button type="button" class="mobile-dock-btn" data-view="flashcards">
+      <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="flashcards">
         <span class="dock-icon-wrap">
           <span class="material-symbols-rounded" aria-hidden="true">style</span>
-          <span class="nav-badge nav-badge-dot" id="dueBadgeMobile" hidden>0</span>
+          <span class="nav-badge nav-badge-dot" id="dueBadgeMobile" data-badge="due" hidden>0</span>
         </span>
         <span>Flashcard</span>
       </button>
-      <button type="button" class="mobile-dock-btn" data-view="mistakes">
+      <button type="button" class="mobile-dock-btn" data-mode-group="study" data-view="mistakes">
         <span class="dock-icon-wrap">
           <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
-          <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeMobile" hidden>0</span>
+          <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeMobile" data-badge="mistakes" hidden>0</span>
+        </span>
+        <span>Salah</span>
+      </button>
+
+      <!-- MODE: PERSIAPAN UJIAN -->
+      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="exam-map" hidden>
+        <span class="material-symbols-rounded" aria-hidden="true">fact_check</span>
+        <span>Kisi-Kisi</span>
+      </button>
+      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="exam-sources" hidden>
+        <span class="dock-icon-wrap">
+          <span class="material-symbols-rounded" aria-hidden="true">folder_special</span>
+          <span class="nav-badge nav-badge-warn nav-badge-dot" id="examGapBadgeMobile" data-badge="exam-gaps" hidden>0</span>
+        </span>
+        <span>Sumber</span>
+      </button>
+      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="quiz" data-force-submode="exam" hidden>
+        <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+        <span>Ujian</span>
+      </button>
+      <button type="button" class="mobile-dock-btn" data-mode-group="exam-prep" data-view="mistakes" hidden>
+        <span class="dock-icon-wrap">
+          <span class="material-symbols-rounded" aria-hidden="true">error_outline</span>
+          <span class="nav-badge nav-badge-danger nav-badge-dot" id="mistakeBadgeExamMobile" data-badge="mistakes" hidden>0</span>
         </span>
         <span>Salah</span>
       </button>
@@ -405,7 +527,7 @@
     </button>
   </div>
 
-  <!-- MODAL 1: UPLOAD DOCUMENT -->
+  <!-- MODAL 1: UPLOAD DOCUMENT (MODE BELAJAR) -->
   <div class="modal-overlay" id="uploadModal" role="dialog" aria-modal="true" aria-labelledby="uploadModalTitle" hidden>
     <div class="modal-card frosted-surface">
       <div class="modal-header">
@@ -513,7 +635,81 @@
     </div>
   </div>
 
-  <!-- MODAL 4: SETTINGS (API KEY + MODEL + EYE COMFORT AMBIENT MOTION + BACKUP) -->
+  <!-- MODAL 4: CREATE / EDIT EXAM PACK (MODE PERSIAPAN UJIAN) -->
+  <div class="modal-overlay" id="examPackModal" role="dialog" aria-modal="true" aria-labelledby="examPackModalTitle" hidden>
+    <div class="modal-card modal-card-sm frosted-surface">
+      <div class="modal-header">
+        <h2 id="examPackModalTitle" class="modal-title">Buat Paket Ujian Baru</h2>
+        <button type="button" class="icon-btn" data-close-modal="examPackModal" aria-label="Tutup dialog paket ujian">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="examPackForm" class="modal-body">
+        <input type="hidden" id="examPackEditId" value="">
+        <div class="form-field">
+          <label for="examPackSubjectSelect" class="field-label">Mata Pelajaran</label>
+          <select id="examPackSubjectSelect" class="input-field" required></select>
+        </div>
+        <div class="form-field">
+          <label for="examPackTitleInput" class="field-label">Nama Paket Ujian</label>
+          <input type="text" id="examPackTitleInput" class="input-field" placeholder="Contoh: Fisika UAS Ganjil, Sejarah PAS" required maxlength="80">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-glass-subtle btn-pill" data-close-modal="examPackModal">Batal</button>
+          <button type="submit" class="btn btn-primary btn-pill" id="btnSaveExamPack">Simpan Paket Ujian</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 5: ADD / EDIT MANUAL KISI-KISI INDICATOR -->
+  <div class="modal-overlay" id="indicatorModal" role="dialog" aria-modal="true" aria-labelledby="indicatorModalTitle" hidden>
+    <div class="modal-card frosted-surface">
+      <div class="modal-header">
+        <h2 id="indicatorModalTitle" class="modal-title">Tambah Indikator Kisi-Kisi</h2>
+        <button type="button" class="icon-btn" data-close-modal="indicatorModal" aria-label="Tutup dialog indikator kisi-kisi">
+          <span class="material-symbols-rounded" aria-hidden="true">close</span>
+        </button>
+      </div>
+      <form id="indicatorForm" class="modal-body">
+        <input type="hidden" id="indicatorEditId" value="">
+        <div class="config-grid">
+          <div class="form-field">
+            <label for="indicatorNomorInput" class="field-label">Nomor Indikator</label>
+            <input type="text" id="indicatorNomorInput" class="input-field" placeholder="Contoh: 1 atau 1.2" required maxlength="20">
+          </div>
+          <div class="form-field">
+            <label for="indicatorBabInput" class="field-label">Bab / Topik</label>
+            <input type="text" id="indicatorBabInput" class="input-field" placeholder="Contoh: Dinamika Rotasi" required maxlength="80">
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="indicatorTextInput" class="field-label">Deskripsi Indikator Soal</label>
+          <textarea id="indicatorTextInput" class="input-field textarea-field" rows="3" required placeholder="Contoh: Menentukan momen inersia dan percepatan sudut katrol bermassa."></textarea>
+        </div>
+        <div class="config-grid">
+          <div class="form-field">
+            <label for="indicatorLevelInput" class="field-label">Level Kognitif (Opsional)</label>
+            <input type="text" id="indicatorLevelInput" class="input-field" placeholder="Contoh: C3 / C4 / HOTS" maxlength="30">
+          </div>
+          <div class="form-field">
+            <label for="indicatorFormInput" class="field-label">Bentuk Soal (Opsional)</label>
+            <input type="text" id="indicatorFormInput" class="input-field" placeholder="Contoh: Pilihan Ganda / Esai" maxlength="30">
+          </div>
+        </div>
+        <div class="form-field">
+          <label for="indicatorKeywordsInput" class="field-label">Kata Kunci (Pisahkan dengan koma)</label>
+          <input type="text" id="indicatorKeywordsInput" class="input-field" placeholder="Contoh: torsi, momen inersia, hukum newton rotasi">
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-glass-subtle btn-pill" data-close-modal="indicatorModal">Batal</button>
+          <button type="submit" class="btn btn-primary btn-pill" id="btnSaveIndicator">Simpan Indikator</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- MODAL 6: SETTINGS (API KEY + MODEL + EYE COMFORT AMBIENT MOTION + BACKUP) -->
   <div class="modal-overlay" id="settingsModal" role="dialog" aria-modal="true" aria-labelledby="settingsModalTitle" hidden>
     <div class="modal-card frosted-surface">
       <div class="modal-header">
@@ -524,13 +720,13 @@
       </div>
       <form id="settingsForm" class="modal-body">
         <div class="settings-block">
-          <h3 class="settings-block-title">Koneksi Gemini API (BYOK)</h3>
-          <p class="settings-helper">Kunci API hanya disimpan di peramban perangkat ini dan langsung terhubung ke Google Gemini API.</p>
+          <h3 class="settings-block-title">Koneksi AI API (BYOK)</h3>
+          <p class="settings-helper">Kunci API hanya disimpan di peramban perangkat ini. Mendukung Groq Gratis (gsk_...), OpenRouter (sk-or-...), serta Google Gemini (AIza... / AQ.).</p>
 
           <div class="form-field">
-            <label for="apiKeyInput" class="field-label">Gemini API Key</label>
+            <label for="apiKeyInput" class="field-label">API Key (Groq / OpenRouter / Gemini)</label>
             <div class="input-with-action">
-              <input type="password" id="apiKeyInput" class="input-field" placeholder="AIza..." autocomplete="off">
+              <input type="password" id="apiKeyInput" class="input-field" placeholder="gsk_... / sk-or-... / AIza..." autocomplete="off">
               <button type="button" class="icon-btn" id="btnToggleApiKeyVis" aria-label="Tampilkan atau sembunyikan API Key">
                 <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
               </button>
@@ -538,9 +734,9 @@
           </div>
 
           <div class="form-field">
-            <label for="modelSelect" class="field-label">Model Gemini</label>
+            <label for="modelSelect" class="field-label">Model AI</label>
             <select id="modelSelect" class="input-field">
-              <option value="gemini-2.5-flash">gemini-2.5-flash (Cepat, hemat kuota, default)</option>
+              <option value="gemini-2.5-flash">Otomatis / gemini-2.5-flash (Cepat, hemat kuota, default)</option>
               <option value="gemini-2.5-pro">gemini-2.5-pro (Analisis rumus rumit &amp; dokumen panjang)</option>
               <option value="custom">Model kustom...</option>
             </select>
@@ -548,7 +744,7 @@
 
           <div class="form-field" id="customModelGroup" hidden>
             <label for="customModelInput" class="field-label">Nama Model Kustom</label>
-            <input type="text" id="customModelInput" class="input-field" placeholder="Contoh: gemini-2.5-flash-preview-05-20">
+            <input type="text" id="customModelInput" class="input-field" placeholder="Contoh: llama-3.3-70b-versatile atau gemini-2.5-flash">
           </div>
 
           <div class="api-test-row">
@@ -568,7 +764,7 @@
           <div class="setting-toggle-row">
             <div class="setting-toggle-copy">
               <span class="field-label" id="ambientMotionLabel">Animasi Latar Dinamis</span>
-              <span class="settings-helper" id="ambientMotionDesc">Aktif: gradasi aurora mengalir halus. Otomatis berhenti saat Simulasi Ujian.</span>
+              <span class="settings-helper" id="ambientMotionDesc">Aktif: gradasi aurora dan gelombang cair mengalir halus. Otomatis berhenti saat Simulasi Ujian.</span>
             </div>
             <button type="button" class="ios-switch" id="btnToggleAmbientMotion" role="switch" aria-checked="true" aria-labelledby="ambientMotionLabel">
               <span class="ios-switch-thumb" aria-hidden="true"></span>
@@ -580,7 +776,7 @@
 
         <div class="settings-block">
           <h3 class="settings-block-title">Cadangan &amp; Sinkronisasi Portable</h3>
-          <p class="settings-helper">Ekspor seluruh mata pelajaran, rangkuman, riwayat chat, Bank Kesalahan, dan jadwal Flashcards SM-2 dari Belajar Kapan ke satu berkas JSON.</p>
+          <p class="settings-helper">Ekspor seluruh mata pelajaran, rangkuman, paket kisi-kisi ujian, catatan pribadi, riwayat chat, Bank Kesalahan, dan jadwal Flashcards SM-2 ke satu berkas JSON.</p>
           <div class="backup-actions">
             <button type="button" class="btn btn-glass-subtle btn-pill" id="btnExportBackup">
               <span class="material-symbols-rounded" aria-hidden="true">download</span>
@@ -597,7 +793,7 @@
     </div>
   </div>
 
-  <!-- MODAL 5: ACCESSIBLE CONFIRMATION DIALOG -->
+  <!-- MODAL 7: ACCESSIBLE CONFIRMATION DIALOG -->
   <div class="modal-overlay" id="confirmModal" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" hidden>
     <div class="modal-card modal-card-sm frosted-surface">
       <div class="modal-header">
