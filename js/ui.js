@@ -1,24 +1,43 @@
 /* ==========================================================================
-   BELAJAR KAPAN: LIQUID GLASS UI UTILITIES & MICRO-INTERACTION ENGINE
-   Modals, Accessible Confirm Dialog, Toasts, Progressive Loaders,
-   Sliding Spring Indicators, Specular Spotlight, Theme & Ambient Motion
+   BELAJAR KAPAN: APPLE iOS LIQUID GLASS UI ENGINE
+   - Sliding Convex Glass Lens Indicator (Top Nav, Sidebar Mode, Chat Mode)
+   - RAF-Throttled Specular Border Spotlight (Desktop Fine Pointer Only)
+   - 700ms Academic Text Scramble (Height-Locked Anti-Jump)
+   - Visibility Auto-Pause, Exam Mode Atmosphere Dimming & Idle Header Guard
+   - Modals, Accessible Confirmation Dialog, Toasts & Reusable State Cards
    ========================================================================== */
 
 import { escapeHtml } from './renderer.js';
 
 let confirmResolver = null;
 let lastFocusedElement = null;
+let lifecycleObserversBound = false;
+
+const SPOTLIGHT_SELECTOR = [
+  '.glass-spotlight',
+  '.glass-nav-dock',
+  '.top-actions-capsule',
+  '.sidebar',
+  '.chat-panel',
+  '.summary-hero',
+  '.summary-section-card',
+  '.tonal-card',
+  '.indicator-card',
+  '.hub-action-card',
+  '.upload-slot-card',
+  '.scan-visualizer-card'
+].join(', ');
 
 /* ==========================================================================
    THEME & AMBIENT MOTION (EYE COMFORT & 60FPS CONTROL)
    ========================================================================== */
 export function applyTheme(theme) {
-  const safeTheme = theme === 'dark' ? 'dark' : 'light';
+  const safeTheme = theme === 'light' ? 'light' : 'dark';
   document.documentElement.setAttribute('data-theme', safeTheme);
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', safeTheme === 'dark' ? '#07121A' : '#D9E6EE');
+    metaTheme.setAttribute('content', safeTheme === 'dark' ? '#060D13' : '#DAE6EE');
   }
 
   const icon = document.getElementById('themeIconSidebar');
@@ -39,12 +58,64 @@ export function applyAmbientMotion(enabled) {
 }
 
 /* ==========================================================================
-   SLIDING SPRING GLASS PILL INDICATOR (DESKTOP DOCK, MOBILE DOCK, SEGMENTED)
+   INTERNAL LIFECYCLE GUARDS (VISIBILITY PAUSE, EXAM DIM, IDLE HEADER GUARD)
+   ========================================================================== */
+function syncIdleWorkspaceBrandPill() {
+  const identityEl = document.getElementById('workspaceIdentity');
+  const titleEl = document.getElementById('workspaceTitle');
+  const subEl = document.getElementById('workspaceSubtitle');
+  if (!identityEl || !titleEl || !subEl) return;
+
+  const titleText = (titleEl.textContent || '').trim();
+  const subText = (subEl.textContent || '').trim();
+  const isIdle =
+    (titleText === 'Belajar Kapan' && subText === 'Belum ada dokumen dipilih') ||
+    (titleText === 'Persiapan Ujian' && subText === 'Buat Paket Kisi-Kisi Ujian untuk memulai');
+
+  identityEl.classList.toggle('is-idle-brand', isIdle);
+}
+
+function initLifecycleGuards() {
+  if (lifecycleObserversBound) return;
+  lifecycleObserversBound = true;
+
+  // Auto-pause moving coral aurora when browser tab is hidden
+  const syncVisibility = () => {
+    const hidden = Boolean(document.hidden);
+    document.documentElement.setAttribute('data-tab-hidden', hidden ? 'true' : 'false');
+    document.body.classList.toggle('tab-hidden', hidden);
+  };
+  document.addEventListener('visibilitychange', syncVisibility);
+  syncVisibility();
+
+  // Keep body.exam-mode-active synchronized with html[data-exam-active]
+  const htmlObserver = new MutationObserver(() => {
+    const isExam = document.documentElement.getAttribute('data-exam-active') === 'true';
+    document.body.classList.toggle('exam-mode-active', isExam);
+  });
+  htmlObserver.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-exam-active']
+  });
+
+  // Hide duplicate top-left "Belajar Kapan" capsule when desktop sidebar is expanded & idle
+  const titleEl = document.getElementById('workspaceTitle');
+  const subEl = document.getElementById('workspaceSubtitle');
+  if (titleEl && subEl) {
+    const brandObserver = new MutationObserver(syncIdleWorkspaceBrandPill);
+    brandObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
+    brandObserver.observe(subEl, { childList: true, characterData: true, subtree: true });
+    syncIdleWorkspaceBrandPill();
+  }
+}
+
+/* ==========================================================================
+   SLIDING CONVEX GLASS LENS INDICATOR (APPLE SPRING CURVE)
    ========================================================================== */
 export function positionSlidingIndicator(containerEl, activeEl, indicatorEl) {
   if (!containerEl || !activeEl || !indicatorEl) return;
 
-  window.requestAnimationFrame(() => {
+  const measure = () => {
     const containerRect = containerEl.getBoundingClientRect();
     const targetRect = activeEl.getBoundingClientRect();
     if (!targetRect.width || !containerRect.width) {
@@ -56,30 +127,63 @@ export function positionSlidingIndicator(containerEl, activeEl, indicatorEl) {
     indicatorEl.style.opacity = '1';
     indicatorEl.style.width = `${targetRect.width}px`;
     indicatorEl.style.transform = `translate3d(${offsetLeft}px, 0, 0)`;
-  });
+  };
+
+  window.requestAnimationFrame(measure);
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => window.requestAnimationFrame(measure));
+  }
 }
 
 /* ==========================================================================
-   SPECULAR BORDER SPOTLIGHT (DESKTOP POINTER ONLY, GPU-SAFE)
+   SPECULAR BORDER SPOTLIGHT (RAF-THROTTLED, DESKTOP FINE POINTER ONLY)
    ========================================================================== */
 export function initSpotlightEffects() {
-  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
+  initLifecycleGuards();
+
+  const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
+  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (isCoarse || reducedMotion) return;
 
   let activeCard = null;
+  let rafId = 0;
+  let latestEvent = null;
 
-  document.addEventListener('pointermove', (event) => {
-    const target = event.target.closest('.glass-spotlight');
+  const applyFrame = () => {
+    rafId = 0;
+    if (!latestEvent) return;
+    const event = latestEvent;
+    latestEvent = null;
+
+    const target = event.target?.closest ? event.target.closest(SPOTLIGHT_SELECTOR) : null;
     if (activeCard && activeCard !== target) {
       activeCard.classList.remove('is-spot-active');
       activeCard = null;
     }
     if (!target) return;
+
+    if (!target.classList.contains('glass-spotlight')) {
+      target.classList.add('glass-spotlight');
+    }
+
     activeCard = target;
     const rect = target.getBoundingClientRect();
     target.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
     target.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
     target.classList.add('is-spot-active');
-  }, { passive: true });
+  };
+
+  document.addEventListener(
+    'pointermove',
+    (event) => {
+      if (event.pointerType === 'touch') return;
+      latestEvent = event;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(applyFrame);
+      }
+    },
+    { passive: true }
+  );
 
   document.addEventListener('pointerleave', () => {
     if (activeCard) {
@@ -90,7 +194,7 @@ export function initSpotlightEffects() {
 }
 
 /* ==========================================================================
-   HERO TEXT SCRAMBLE MICRO-INTERACTION (RESPECTS REDUCED MOTION)
+   ACADEMIC TEXT SCRAMBLE (700MS, HEIGHT-LOCKED ANTI-JUMP)
    ========================================================================== */
 export function scrambleHeroText(el, finalText) {
   if (!el || !finalText) return;
@@ -100,15 +204,22 @@ export function scrambleHeroText(el, finalText) {
     return;
   }
 
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  let frame = 0;
-  const totalFrames = 16;
+  // Lock height before scrambling to prevent layout shift
+  el.textContent = finalText;
+  const lockedHeight = el.getBoundingClientRect().height;
+  if (lockedHeight > 0) {
+    el.style.minHeight = `${lockedHeight}px`;
+  }
 
-  function step() {
-    frame += 1;
-    const progress = frame / totalFrames;
+  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+  const durationMs = 700;
+  const startTime = performance.now();
+
+  function step(now) {
+    const progress = Math.min(1, (now - startTime) / durationMs);
     const revealed = Math.floor(progress * finalText.length);
     let output = '';
+
     for (let i = 0; i < finalText.length; i += 1) {
       const ch = finalText[i];
       if (ch === ' ' || i < revealed) {
@@ -117,8 +228,9 @@ export function scrambleHeroText(el, finalText) {
         output += chars[Math.floor(Math.random() * chars.length)];
       }
     }
+
     el.textContent = output;
-    if (frame < totalFrames) {
+    if (progress < 1) {
       window.requestAnimationFrame(step);
     } else {
       el.textContent = finalText;
@@ -158,6 +270,8 @@ export function closeModal(modalId) {
 }
 
 export function initModalHandlers() {
+  initLifecycleGuards();
+
   document.addEventListener('click', (event) => {
     const closeTrigger = event.target.closest('[data-close-modal]');
     if (closeTrigger) {
