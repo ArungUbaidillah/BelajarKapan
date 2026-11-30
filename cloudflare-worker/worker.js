@@ -1,22 +1,26 @@
 /* ==========================================================================
-   BELAJAR KAPAN: CLOUDFLARE WORKER FULL GEMINI API PROXY
-   - Multi-Key Auto-Rotation: mendukung env.GEMINI_API_KEYS (dipisah koma)
-     dan fallback env.GEMINI_API_KEY
-   - Auto-failover server-side saat HTTP 429 (Rate Limit) atau HTTP 503
-   - Sanitasi ID model (konversi dash Unicode ke ASCII hyphen-minus '-')
-   - Endpoint:
-     * GET  /         : Health check status proxy & jumlah key aktif
-     * GET  /models   : Daftar model Gemini aktif pendukung generateContent
-     * POST /         : Forward { model, payload } ke Gemini generateContent
-     * POST /generate : Alias untuk POST /
+   BELAJAR KAPAN: CLOUDFLARE WORKER FULL GEMINI PROXY (VERTEX AQ. & AI STUDIO)
+   - Auto-Deteksi Backend berdasarkan format key:
+     * Key berawalan "AQ."  -> Vertex AI Express Mode (aiplatform.googleapis.com)
+     * Key berawalan "AIza" -> Google AI Studio (generativelanguage.googleapis.com)
+   - Membaca secret: GEMINI_API_KEYS, GEMINI_API_KEY, VERTEX_API_KEYS, VERTEX_API_KEY
+   - Multi-Key Auto-Rotation & Failover saat HTTP 429 / 503
+   - Sanitasi ID model ke ASCII hyphen-minus '-'
    ========================================================================== */
 
-const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const AI_STUDIO_BASE = 'https://generativelanguage.googleapis.com/v1beta';
+const VERTEX_EXPRESS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google';
 const DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
 
 const ALLOWED_STATIC_ORIGINS = new Set([
   'https://arungubaidillah.github.io'
 ]);
+
+const VERTEX_EXPRESS_MODELS = [
+  { id: 'gemini-2.5-flash', displayName: 'Gemini 2.5 Flash (Vertex Express)' },
+  { id: 'gemini-2.5-flash-lite', displayName: 'Gemini 2.5 Flash-Lite (Vertex Express)' },
+  { id: 'gemini-2.5-pro', displayName: 'Gemini 2.5 Pro (Vertex Express)' }
+];
 
 function isOriginAllowed(origin) {
   if (!origin) return false;
@@ -35,7 +39,7 @@ function buildCorsHeaders(origin) {
     'Access-Control-Allow-Origin': allowOrigin,
     'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
     'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Requested-With',
-    'Access-Control-Expose-Headers': 'Retry-After, X-Proxy-Model, X-Proxy-Key-Slot',
+    'Access-Control-Expose-Headers': 'Retry-After, X-Proxy-Model, X-Proxy-Key-Slot, X-Proxy-Backend',
     'Access-Control-Max-Age': '86400',
     Vary: 'Origin'
   };
@@ -52,19 +56,27 @@ function jsonResponse(data, status, corsHeaders, extraHeaders = {}) {
   });
 }
 
+function isVertexExpressKey(apiKey) {
+  return /^AQ\./i.test(String(apiKey || '').trim());
+}
+
 function getConfiguredApiKeys(env) {
   const collected = [];
+  const rawSources = [
+    env?.GEMINI_API_KEYS,
+    env?.GEMINI_API_KEY,
+    env?.VERTEX_API_KEYS,
+    env?.VERTEX_API_KEY
+  ];
 
-  if (env && typeof env.GEMINI_API_KEYS === 'string' && env.GEMINI_API_KEYS.trim()) {
-    env.GEMINI_API_KEYS.split(/[,;\n\r]+/).forEach((raw) => {
-      const clean = raw.trim();
-      if (clean) collected.push(clean);
-    });
-  }
-
-  if (env && typeof env.GEMINI_API_KEY === 'string' && env.GEMINI_API_KEY.trim()) {
-    collected.push(env.GEMINI_API_KEY.trim());
-  }
+  rawSources.forEach((source) => {
+    if (typeof source === 'string' && source.trim()) {
+      source.split(/[,;\n\r]+/).forEach((raw) => {
+        const clean = raw.trim();
+        if (clean) collected.push(clean);
+      });
+    }
+  });
 
   return [...new Set(collected)];
 }
@@ -93,6 +105,30 @@ function buildRotatedKeyOrder(keys) {
   return rotated;
 }
 
+function normalizePayloadForVertex(payload) {
+  const cloned = { ...payload };
+  if (Array.isArray(cloned.contents)) {
+    cloned.contents = cloned.contents.map((entry) => ({
+      role: entry?.role || 'user',
+      parts: Array.isArray(entry?.parts) ? entry.parts : []
+    }));
+  }
+  return cloned;
+}
+
+function buildUpstreamGenerateUrl(cleanModel, apiKey) {
+  if (isVertexExpressKey(apiKey)) {
+    return {
+      backend: 'vertex-express',
+      url: `${VERTEX_EXPRESS_BASE}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`
+    };
+  }
+  return {
+    backend: 'ai-studio',
+    url: `${AI_STUDIO_BASE}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(apiKey)}`
+  };
+}
+
 async function handleListModels(keys, corsHeaders) {
   if (!keys.length) {
     return jsonResponse(
@@ -102,13 +138,30 @@ async function handleListModels(keys, corsHeaders) {
     );
   }
 
-  const rotatedKeys = buildRotatedKeyOrder(keys);
+  // Jika hanya memakai kunci Vertex AI Express Mode (AQ.), kembalikan daftar model Vertex Gemini aktif
+  const aiStudioKeys = keys.filter((k) => !isVertexExpressKey(k));
+  if (!aiStudioKeys.length) {
+    return jsonResponse(
+      {
+        ok: true,
+        backend: 'vertex-express',
+        keyCount: keys.length,
+        count: VERTEX_EXPRESS_MODELS.length,
+        models: VERTEX_EXPRESS_MODELS
+      },
+      200,
+      corsHeaders,
+      { 'X-Proxy-Backend': 'vertex-express' }
+    );
+  }
+
+  const rotatedKeys = buildRotatedKeyOrder(aiStudioKeys);
   let lastStatus = 502;
   let lastBody = JSON.stringify({ error: { message: 'Gagal mengambil daftar model dari Google Gemini API.' } });
 
   for (let i = 0; i < rotatedKeys.length; i += 1) {
     const { key, slot } = rotatedKeys[i];
-    const url = `${GEMINI_API_BASE}/models?key=${encodeURIComponent(key)}`;
+    const url = `${AI_STUDIO_BASE}/models?key=${encodeURIComponent(key)}`;
 
     try {
       const upstream = await fetch(url, { method: 'GET' });
@@ -142,13 +195,14 @@ async function handleListModels(keys, corsHeaders) {
         return jsonResponse(
           {
             ok: true,
-            keySlot: `${slot}/${keys.length}`,
+            backend: 'ai-studio',
+            keySlot: `${slot}/${aiStudioKeys.length}`,
             count: models.length,
             models
           },
           200,
           corsHeaders,
-          { 'X-Proxy-Key-Slot': `${slot}/${keys.length}` }
+          { 'X-Proxy-Backend': 'ai-studio', 'X-Proxy-Key-Slot': `${slot}/${aiStudioKeys.length}` }
         );
       }
 
@@ -164,7 +218,8 @@ async function handleListModels(keys, corsHeaders) {
         headers: {
           'Content-Type': 'application/json; charset=utf-8',
           ...corsHeaders,
-          'X-Proxy-Key-Slot': `${slot}/${keys.length}`
+          'X-Proxy-Backend': 'ai-studio',
+          'X-Proxy-Key-Slot': `${slot}/${aiStudioKeys.length}`
         }
       });
     } catch {
@@ -227,21 +282,24 @@ async function handleGenerateContent(request, keys, corsHeaders) {
     );
   }
 
-  const serializedPayload = JSON.stringify(geminiPayload);
+  const normalizedPayload = normalizePayloadForVertex(geminiPayload);
+  const serializedPayload = JSON.stringify(normalizedPayload);
   const rotatedKeys = buildRotatedKeyOrder(keys);
 
   let lastStatus = 502;
   let lastText = JSON.stringify({ error: { message: 'Semua API key kelas sedang padat. Coba beberapa detik lagi.' } });
   let lastRetryAfter = '';
   let lastSlot = '1/1';
+  let lastBackend = 'vertex-express';
 
   for (let i = 0; i < rotatedKeys.length; i += 1) {
     const { key, slot } = rotatedKeys[i];
     lastSlot = `${slot}/${keys.length}`;
-    const targetUrl = `${GEMINI_API_BASE}/models/${encodeURIComponent(cleanModel)}:generateContent?key=${encodeURIComponent(key)}`;
+    const target = buildUpstreamGenerateUrl(cleanModel, key);
+    lastBackend = target.backend;
 
     try {
-      const upstream = await fetch(targetUrl, {
+      const upstream = await fetch(target.url, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: serializedPayload
@@ -257,6 +315,7 @@ async function handleGenerateContent(request, keys, corsHeaders) {
             'Content-Type': upstream.headers.get('Content-Type') || 'application/json; charset=utf-8',
             ...corsHeaders,
             'X-Proxy-Model': cleanModel,
+            'X-Proxy-Backend': lastBackend,
             'X-Proxy-Key-Slot': lastSlot
           }
         });
@@ -266,7 +325,6 @@ async function handleGenerateContent(request, keys, corsHeaders) {
       lastText = responseText;
       lastRetryAfter = retryAfter;
 
-      // Auto-rotate ke key berikutnya saat kena rate limit (429) atau overload (503)
       if ((upstream.status === 429 || upstream.status === 503) && i < rotatedKeys.length - 1) {
         continue;
       }
@@ -275,6 +333,7 @@ async function handleGenerateContent(request, keys, corsHeaders) {
         'Content-Type': 'application/json; charset=utf-8',
         ...corsHeaders,
         'X-Proxy-Model': cleanModel,
+        'X-Proxy-Backend': lastBackend,
         'X-Proxy-Key-Slot': lastSlot
       };
       if (retryAfter) errHeaders['Retry-After'] = retryAfter;
@@ -286,10 +345,10 @@ async function handleGenerateContent(request, keys, corsHeaders) {
     } catch {
       if (i < rotatedKeys.length - 1) continue;
       return jsonResponse(
-        { error: { message: 'Proxy gagal menghubungi server Google Gemini API. Coba beberapa saat lagi.' } },
+        { error: { message: 'Proxy gagal menghubungi server Google Gemini. Coba beberapa saat lagi.' } },
         502,
         corsHeaders,
-        { 'X-Proxy-Model': cleanModel }
+        { 'X-Proxy-Model': cleanModel, 'X-Proxy-Backend': lastBackend }
       );
     }
   }
@@ -298,6 +357,7 @@ async function handleGenerateContent(request, keys, corsHeaders) {
     'Content-Type': 'application/json; charset=utf-8',
     ...corsHeaders,
     'X-Proxy-Model': cleanModel,
+    'X-Proxy-Backend': lastBackend,
     'X-Proxy-Key-Slot': lastSlot
   };
   if (lastRetryAfter) finalHeaders['Retry-After'] = lastRetryAfter;
@@ -316,12 +376,10 @@ export default {
     const pathname = url.pathname.replace(/\/+$/, '') || '/';
     const keys = getConfiguredApiKeys(env);
 
-    // CORS preflight
     if (request.method === 'OPTIONS') {
       return new Response(null, { status: 204, headers: corsHeaders });
     }
 
-    // Tolak origin browser eksternal yang tidak diizinkan
     if (origin && !isOriginAllowed(origin)) {
       return jsonResponse(
         { error: { message: 'Asal permintaan (Origin) tidak diizinkan oleh proxy Belajar Kapan.' } },
@@ -334,12 +392,15 @@ export default {
       if (pathname === '/models') {
         return handleListModels(keys, corsHeaders);
       }
+
+      const backends = [...new Set(keys.map((k) => (isVertexExpressKey(k) ? 'vertex-express' : 'ai-studio')))];
       return jsonResponse(
         {
           ok: true,
           service: 'Belajar Kapan Gemini Proxy',
           configured: keys.length > 0,
           keyCount: keys.length,
+          backends,
           defaultModel: DEFAULT_GEMINI_MODEL
         },
         200,
