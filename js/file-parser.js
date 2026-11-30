@@ -1,20 +1,17 @@
 /* ==========================================================================
-   BELAJAR KAPAN: GROQ-OPTIMIZED MULTIMODAL DOCUMENT & IMAGE PARSER
+   BELAJAR KAPAN: DOCUMENT & IMAGE PARSER (GROQ PRODUCTION TEXT SAFE)
    - PDF (.pdf): PDF.js page-by-page text extraction with [Hal. X] markers
-     + Auto-Vision Fallback when average text/page < 80 chars (scan/formula PDF)
-     rendering compressed JPEG pages (maxWidth 1400px, quality 0.8)
-   - Images (.png/.jpg/.jpeg/.webp): Auto canvas resize & JPEG compression
-     (< 3 MB base64 safe for Groq Vision API)
+     + canvas page renderer fallback for preview
    - DOCX (.docx): Mammoth clean text extraction with [Bagian X] markers
    - PPTX (.pptx): JSZip ordered slide XML extraction with [Slide X] markers
+   - Images (.png/.jpg/.jpeg/.webp): Safe compression & metadata extraction
    - TXT / MD / CSV: Direct UTF-8 reading
    ========================================================================== */
 
 const PDF_WORKER_URL = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
 const MAX_PDF_TEXT_PAGES = 120;
-const MAX_PDF_VISION_PAGES = 16;   // Batas wajar halaman PDF scan untuk ekstraksi Vision bertahap (4 gambar/request)
 const SCAN_CHARS_PER_PAGE_THRESHOLD = 80;
-const MAX_IMAGE_BASE64_BYTES = 2.8 * 1024 * 1024; // Margin aman di bawah 3 MB
+const MAX_IMAGE_BASE64_BYTES = 2.8 * 1024 * 1024;
 
 export function formatFileSize(bytes) {
   const num = Number(bytes || 0);
@@ -51,9 +48,6 @@ function ensurePdfJsWorker() {
   }
 }
 
-/* ==========================================================================
-   IMAGE COMPRESSOR VIA CANVAS (GUARANTEED < 3 MB BASE64 FOR GROQ VISION)
-   ========================================================================== */
 function loadImageFromBlob(blob) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(blob);
@@ -112,14 +106,11 @@ export async function compressImageBlobToJpeg(blob, maxWidth = 1400, quality = 0
   };
 }
 
-/* ==========================================================================
-   PDF.JS HYBRID EXTRACTOR (TEXT + AUTO-VISION CANVAS JPEG FOR SCANS)
-   ========================================================================== */
 export async function renderPdfPagesToJpeg(blob, options = {}) {
   const {
-    maxPages = MAX_PDF_VISION_PAGES,
-    maxWidth = 1400,
-    quality = 0.8
+    maxPages = 12,
+    maxWidth = 1280,
+    quality = 0.78
   } = options;
 
   if (typeof window === 'undefined' || !window.pdfjsLib) {
@@ -135,7 +126,7 @@ export async function renderPdfPagesToJpeg(blob, options = {}) {
   for (let pageNum = 1; pageNum <= pageLimit; pageNum += 1) {
     const page = await pdf.getPage(pageNum);
     const baseViewport = page.getViewport({ scale: 1 });
-    const scale = Math.min(2.0, maxWidth / Math.max(1, baseViewport.width));
+    const scale = Math.min(1.8, maxWidth / Math.max(1, baseViewport.width));
     const viewport = page.getViewport({ scale });
 
     const canvas = document.createElement('canvas');
@@ -207,29 +198,17 @@ async function parsePdfFile(file) {
 
   const avgCharsPerPage = totalRawChars / Math.max(1, pagesToRead);
   const extractedText = pageBlocks.join('\n\n').trim();
-  const needsVisionExtraction = avgCharsPerPage < SCAN_CHARS_PER_PAGE_THRESHOLD;
-
-  let visionPages = [];
-  if (needsVisionExtraction) {
-    visionPages = await renderPdfPagesToJpeg(file, {
-      maxPages: MAX_PDF_VISION_PAGES,
-      maxWidth: 1400,
-      quality: 0.8
-    });
-  }
+  const isLikelyScanPdf = avgCharsPerPage < SCAN_CHARS_PER_PAGE_THRESHOLD;
 
   return {
     extractedText,
     pageCount: totalPages,
     avgCharsPerPage: Math.round(avgCharsPerPage),
-    needsVisionExtraction,
-    mediaImages: visionPages
+    isLikelyScanPdf,
+    mediaImages: []
   };
 }
 
-/* ==========================================================================
-   DOCX (MAMMOTH) & PPTX (JSZIP) EXTRACTORS
-   ========================================================================== */
 async function parseDocxFile(file) {
   if (typeof window === 'undefined' || !window.mammoth) {
     throw new Error('Pustaka pembaca Word (Mammoth.js) belum siap. Segarkan halaman lalu coba lagi.');
@@ -243,7 +222,6 @@ async function parseDocxFile(file) {
     return { extractedText: '', mediaImages: [] };
   }
 
-  // Bagi paragraf panjang ke penanda [Bagian X] agar sitasi tetap presisi
   const paragraphs = rawText.split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
   const sections = [];
   let currentChunk = [];
@@ -314,9 +292,6 @@ async function parsePptxFile(file) {
   };
 }
 
-/* ==========================================================================
-   MAIN UNIFIED FILE PARSER ENTRYPOINT
-   ========================================================================== */
 export async function parseUploadedFile(file, customTitle = '') {
   if (!file) {
     throw new Error('Berkas tidak ditemukan.');
@@ -338,14 +313,14 @@ export async function parseUploadedFile(file, customTitle = '') {
 
   let extractedText = '';
   let mediaImages = [];
-  let needsVisionExtraction = false;
+  let isLikelyScanPdf = false;
   let pageCount = 1;
 
   if (fileType === 'pdf') {
     const res = await parsePdfFile(file);
     extractedText = res.extractedText;
     mediaImages = res.mediaImages;
-    needsVisionExtraction = res.needsVisionExtraction;
+    isLikelyScanPdf = res.isLikelyScanPdf;
     pageCount = res.pageCount || 1;
   } else if (fileType === 'docx') {
     const res = await parseDocxFile(file);
@@ -357,16 +332,9 @@ export async function parseUploadedFile(file, customTitle = '') {
     mediaImages = res.mediaImages;
     pageCount = res.pageCount || 1;
   } else if (fileType === 'image') {
-    const compressed = await compressImageBlobToJpeg(file, 1400, 0.82);
-    mediaImages = [
-      {
-        pageNumber: 1,
-        label: 'Gambar',
-        mimeType: compressed.mimeType,
-        base64: compressed.base64
-      }
-    ];
-    needsVisionExtraction = true;
+    await compressImageBlobToJpeg(file, 1400, 0.82);
+    extractedText = `[Gambar terunggah: ${file.name}]`;
+    mediaImages = [];
   } else {
     extractedText = (await file.text()).trim();
   }
@@ -380,7 +348,7 @@ export async function parseUploadedFile(file, customTitle = '') {
     pageCount,
     fileBlob: file,
     extractedText,
-    needsVisionExtraction,
+    isLikelyScanPdf,
     mediaImages
   };
 }
