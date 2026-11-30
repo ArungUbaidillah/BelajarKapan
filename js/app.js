@@ -62,8 +62,8 @@ const CHAT_MODE_HINTS = {
 };
 
 const HERO_SCRAMBLE_PHRASES = [
-  'belajar apa hari ini?',
-  'mau belajar kapan woi'
+  'Belajar apa hari ini?',
+  'Mau belajar kapan woi'
 ];
 
 const state = {
