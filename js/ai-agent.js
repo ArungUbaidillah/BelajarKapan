@@ -27,7 +27,7 @@ import { showToast } from './ui.js';
 /* ==========================================================================
    KONFIGURASI GROQ PROXY (TEMPEL URL CLOUDFLARE WORKER ANDA DI SINI)
    ========================================================================== */
-export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.GANTI-SUBDOMAIN-ANDA.workers.dev';
+export const GROQ_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev/';
 export const DEFAULT_GROQ_API_KEY = ''; // HANYA untuk uji lokal darurat. WAJIB kosong saat push ke GitHub!
 
 export const GROQ_DIRECT_URL = 'https://api.groq.com/openai/v1/chat/completions';
