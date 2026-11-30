@@ -1,8 +1,283 @@
 /* ==========================================================================
    BELAJAR KAPAN: TRUE APPLE iOS LIQUID GLASS COMPONENTS
-   Glossy Ocean-Cyan & Tinted Teal Pills, Nested Reading Cards, Minimalist
-   Apple Progress Bar (Zero Liquid Fill), Dual-Mode Exam Prep & Tutor AI
+   Auth Glass Gate, User Account Pill, Home Button, Summary Close Button,
+   Clean Home Dropzone, Glossy Ocean-Cyan & Teal Pills, Minimalist Apple
+   Progress Bar (Zero Liquid Fill), Dual-Mode Exam Prep & Tutor AI
    ========================================================================== */
+
+/* ==========================================================================
+   AUTH GLASS GATE (PURE SMOKED APPLE LIQUID GLASS)
+   ========================================================================== */
+.auth-glass-card {
+  width: min(420px, 100%);
+  padding: 28px 26px 24px;
+  border-radius: var(--radius-xl);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: auto;
+}
+
+.auth-loading-card {
+  align-items: center;
+  text-align: center;
+  padding: 36px 26px;
+  gap: 12px;
+}
+
+.auth-header {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.auth-top-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.auth-brand-title {
+  font-size: 1.48rem;
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  color: var(--text-primary);
+  line-height: 1.2;
+}
+
+.auth-subtitle {
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.auth-feedback {
+  padding: 11px 13px;
+  border-radius: var(--radius-sm);
+  font-size: 0.82rem;
+  line-height: 1.46;
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger);
+}
+
+.auth-feedback.is-info {
+  background: var(--cite-bg);
+  border-color: var(--cite-border);
+  color: var(--cite-text);
+}
+
+.auth-feedback.is-success {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+
+.auth-field-hint {
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.auth-submit-btn {
+  min-height: 46px;
+  margin-top: 2px;
+  font-size: 0.9rem;
+}
+
+.btn-inline-spinner {
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #FFFFFF;
+  animation: spinLoader 0.75s linear infinite;
+  flex-shrink: 0;
+}
+
+.auth-footer-note {
+  font-size: 0.75rem;
+  line-height: 1.48;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+@media (max-width: 420px) {
+  .auth-glass-card {
+    padding: 22px 18px 20px;
+    border-radius: var(--radius-lg);
+  }
+}
+
+/* ==========================================================================
+   SIDEBAR BERANDA BUTTON & USER ACCOUNT PILL
+   ========================================================================== */
+.sidebar-home-btn {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 13px;
+  border-radius: var(--radius-sm);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  border: 1px solid transparent;
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  font-weight: 600;
+  text-align: left;
+  transition:
+    background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    box-shadow var(--dur-fast) ease,
+    transform var(--dur-press) var(--ease-apple);
+}
+
+.sidebar-home-btn .material-symbols-rounded {
+  font-size: 19px;
+}
+
+.sidebar-home-btn:hover {
+  background: var(--sidebar-item-hover-bg);
+  border-color: var(--sidebar-item-hover-border);
+  color: var(--text-primary);
+}
+
+.sidebar-home-btn.is-active {
+  background: var(--sidebar-item-active-bg);
+  border-color: var(--sidebar-item-active-border);
+  box-shadow: var(--sidebar-item-active-shadow);
+  color: var(--text-primary);
+}
+
+.sidebar-home-btn:active {
+  transform: scale(0.98);
+}
+
+.user-account-pill {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--surface-nested-bg);
+  border: 1px solid var(--surface-nested-border);
+  box-shadow: var(--surface-nested-shadow);
+  min-height: 52px;
+}
+
+.user-avatar-circle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: var(--btn-teal-bg);
+  border: 1px solid var(--btn-teal-border);
+  box-shadow: var(--btn-teal-shadow);
+  color: var(--btn-teal-text);
+  font-size: 0.86rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.user-account-meta {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.user-account-handle {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.user-sync-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.71rem;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.sync-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex-shrink: 0;
+}
+
+.sync-status-dot.is-saved {
+  background: var(--success);
+  box-shadow: 0 0 8px var(--success);
+}
+
+.sync-status-dot.is-syncing {
+  background: var(--accent);
+  box-shadow: 0 0 8px var(--accent);
+}
+
+.sync-status-dot.is-offline {
+  background: var(--warning);
+}
+
+.user-logout-btn {
+  width: 38px;
+  height: 38px;
+  color: var(--text-secondary);
+}
+
+.user-logout-btn:hover {
+  color: var(--danger);
+  background: var(--danger-soft);
+}
+
+@media (max-width: 899px) {
+  .user-logout-btn {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* ==========================================================================
+   GROQ STATUS BANNER (SETTINGS MODAL)
+   ========================================================================== */
+.groq-status-banner {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  border: 1px solid var(--success-border);
+  color: var(--success);
+  font-size: 0.82rem;
+  font-weight: 600;
+}
+
+.groq-status-banner.is-warning {
+  background: var(--warning-soft);
+  border-color: var(--warning-border);
+  color: var(--warning);
+}
 
 /* ==========================================================================
    BUTTONS & ICON CONTROLS (TACTILE APPLE GLASS PRESS)
@@ -186,7 +461,7 @@
 
 .input-field {
   width: 100%;
-  min-height: 42px;
+  min-height: 44px;
   padding: 9px 14px;
   border-radius: var(--radius-sm);
   background: var(--surface-input-bg);
@@ -275,7 +550,7 @@ select.input-field option {
   align-items: center;
   justify-content: center;
   gap: 5px;
-  min-height: 34px;
+  min-height: 36px;
   padding: 5px 10px;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -531,7 +806,7 @@ select.input-field option {
   min-width: 0;
 }
 
-/* 2-Line Document Titles with Tooltip (Fix 4.B.2) */
+/* 2-Line Document Titles with Tooltip */
 .doc-item-title {
   font-size: 0.83rem;
   font-weight: 600;
@@ -684,7 +959,7 @@ select.input-field option {
 }
 
 /* ==========================================================================
-   TOOLBARS, SUBHEADERS & READING WORKSPACE (FIX 4.B.5)
+   TOOLBARS, SUBHEADERS & READING WORKSPACE
    ========================================================================== */
 .view-toolbar {
   display: flex;
@@ -739,6 +1014,61 @@ select.input-field option {
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+/* Summary Hero Top Bar + Circular Glass Close Button (Return to Home) */
+.summary-hero-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.summary-hero-top .summary-meta-row {
+  margin-bottom: 0;
+}
+
+.summary-close-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background: var(--btn-neutral-bg);
+  border: 1px solid var(--btn-neutral-border);
+  box-shadow: var(--btn-neutral-shadow);
+  color: var(--text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  transition:
+    background var(--dur-fast) ease,
+    border-color var(--dur-fast) ease,
+    color var(--dur-fast) ease,
+    transform var(--dur-press) var(--ease-apple),
+    box-shadow var(--dur-press) ease;
+}
+
+.summary-close-btn:hover {
+  background: var(--btn-neutral-bg-hover);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.summary-close-btn:active {
+  transform: scale(0.94);
+  box-shadow: var(--glass-press-shadow);
+}
+
+.summary-close-btn .material-symbols-rounded {
+  font-size: 18px;
+}
+
+@media (max-width: 899px) {
+  .summary-close-btn {
+    width: 44px;
+    height: 44px;
+  }
 }
 
 /* Document Preview Panel */
@@ -796,6 +1126,17 @@ select.input-field option {
   max-width: 100%;
   height: auto;
   border-radius: var(--radius-xs);
+}
+
+.preview-cloud-notice {
+  width: 100%;
+  padding: 10px 13px;
+  border-radius: var(--radius-sm);
+  background: var(--cite-bg);
+  border: 1px solid var(--cite-border);
+  color: var(--cite-text);
+  font-size: 0.79rem;
+  line-height: 1.48;
 }
 
 /* ==========================================================================
@@ -984,7 +1325,7 @@ select.input-field option {
 }
 
 /* ==========================================================================
-   NESTED GLASS READING CARDS, TYPOGRAPHY & STUDY HUB
+   NESTED GLASS READING CARDS, TYPOGRAPHY & CLEAN STUDY HUB HOME
    ========================================================================== */
 .reading-canvas.font-serif .summary-prose,
 .reading-canvas.font-serif .indicator-prose {
@@ -1142,17 +1483,21 @@ select.input-field option {
   padding: 6px 2px;
 }
 
-/* Study Hub Empty State */
+/* Clean Centered Study Hub Home (Title + Subtitle + Dropzone Only) */
 .study-hub {
   display: flex;
   flex-direction: column;
-  gap: 18px;
-  padding: 12px 0 8px;
+  justify-content: center;
+  gap: 24px;
+  min-height: min(68vh, 520px);
+  max-width: 680px;
+  margin: 0 auto;
+  padding: 24px 0 16px;
 }
 
 .hub-header {
   text-align: center;
-  max-width: 640px;
+  max-width: 580px;
   margin: 0 auto;
 }
 
@@ -1163,7 +1508,7 @@ select.input-field option {
   line-height: 1.25;
   min-height: 1.3em;
   color: var(--text-primary);
-  margin-bottom: 8px;
+  margin-bottom: 10px;
 }
 
 .hub-subtitle {
@@ -1180,9 +1525,9 @@ select.input-field option {
   align-items: center;
   justify-content: center;
   text-align: center;
-  gap: 10px;
-  padding: 28px 20px;
-  border-radius: var(--radius-md);
+  gap: 11px;
+  padding: 36px 24px;
+  border-radius: var(--radius-lg);
   background: var(--surface-nested-bg);
   border: 1.5px dashed var(--border-strong);
   box-shadow: var(--surface-nested-shadow);
@@ -1204,15 +1549,10 @@ select.input-field option {
   background: var(--success-soft);
 }
 
-/* Keep legacy ripple nodes inert (Zero Liquid Fill) */
-.liquid-ripple-ring {
-  display: none;
-}
-
 .hub-dropzone-orb,
 .dropzone-orb {
-  width: 54px;
-  height: 54px;
+  width: 58px;
+  height: 58px;
   border-radius: 50%;
   background: var(--btn-teal-bg);
   border: 1px solid var(--btn-teal-border);
@@ -1225,19 +1565,19 @@ select.input-field option {
 
 .hub-dropzone-orb .material-symbols-rounded,
 .dropzone-icon {
-  font-size: 26px;
+  font-size: 28px;
 }
 
 .hub-dropzone-title,
 .dropzone-title {
-  font-size: 0.96rem;
+  font-size: 0.98rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .hub-dropzone-hint,
 .dropzone-hint {
-  font-size: 0.82rem;
+  font-size: 0.83rem;
   color: var(--text-secondary);
   max-width: 480px;
 }
@@ -1246,8 +1586,8 @@ select.input-field option {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 7px;
+  margin-top: 6px;
 }
 
 .hub-format-chip {
@@ -1262,64 +1602,17 @@ select.input-field option {
   color: var(--text-secondary);
 }
 
-.hub-strip {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
-  gap: 14px;
-}
+@media (max-width: 899px) {
+  .study-hub {
+    min-height: 54vh;
+    padding: 16px 0 8px;
+    gap: 18px;
+  }
 
-.hub-action-card {
-  padding: 18px 20px;
-  border-radius: var(--radius-md);
-  background: var(--surface-nested-bg);
-  border: 1px solid var(--surface-nested-border);
-  box-shadow: var(--surface-nested-shadow);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 14px;
-  contain: layout paint;
-}
-
-.hub-card-label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.75rem;
-  font-weight: 700;
-  color: var(--text-muted);
-  margin-bottom: 6px;
-}
-
-.hub-status-dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  background: var(--warning);
-}
-
-.hub-status-dot.is-ready {
-  background: var(--success);
-  box-shadow: 0 0 8px var(--success);
-}
-
-.hub-card-title {
-  font-size: 0.98rem;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin-bottom: 4px;
-}
-
-.hub-card-desc {
-  font-size: 0.83rem;
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-
-.hub-card-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  .hub-dropzone,
+  .dropzone {
+    padding: 26px 16px;
+  }
 }
 
 /* ==========================================================================
@@ -2182,7 +2475,7 @@ select.input-field option {
 }
 
 /* ==========================================================================
-   TUTOR AI CHAT PANEL (FIX 4.B.3 INPUT & 4.B.4 TOP SCROLL FADE MASK)
+   TUTOR AI CHAT PANEL (TOP SCROLL FADE MASK & ZERO-CLIP INPUT)
    ========================================================================== */
 .chat-header {
   padding: 14px 14px 10px;
@@ -2396,7 +2689,6 @@ select.input-field option {
   height: 44px;
 }
 
-/* Zero-Clip Glass Capsule Chat Input (Fix 4.B.3) */
 .chat-textarea {
   flex: 1 1 auto;
   min-width: 0;
