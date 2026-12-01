@@ -1,10 +1,10 @@
 /* ==========================================================================
    BELAJAR KAPAN: SELF-HEALING GOOGLE GEMINI AI AGENT (ZERO-404 EDITION)
    - Dual-Route Priority:
-     1) Gemini API Key Pribadi (AIza... / AQ....) -> Direct ke Google API
+     1) Gemini API Key Pribadi (AQ. / AIza) -> Direct ke Google Gemini API
      2) Default Kosong -> Otomatis ke GEMINI_PROXY_URL (Cloudflare Worker)
    - Live Model Auto-Discovery via GET /v1beta/models + Auto-Extract model
-     rekomendasi dari pesan 404 Google API (otomatis simpan model yang berhasil)
+     rekomendasi dari pesan 404 Google API (otomatis simpan model yang aktif)
    - Normalisasi contents anti-400 (merge consecutive same-role turns)
    - Native Multimodal inlineData (PDF <= 14 MB & gambar JPEG <= 1600px)
      dengan fallback otomatis ke teks jika payload biner ditolak
@@ -21,9 +21,7 @@ import { showToast } from './ui.js';
    KONFIGURASI ROUTE & DEFAULT MODEL (100% ASCII HYPHEN '-')
    ========================================================================== */
 export const GEMINI_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev';
-
 export const GEMINI_DIRECT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
-export const VERTEX_EXPRESS_BASE = 'https://aiplatform.googleapis.com/v1/publishers/google';
 
 export const DEFAULT_PRIMARY_MODEL = 'gemini-3.8-flash';
 export const DEFAULT_FALLBACK_MODEL = 'gemini-3.0-flash';
@@ -146,10 +144,6 @@ function sanitizePersonalApiKey(rawKey) {
   return clean;
 }
 
-function isVertexExpressKey(apiKey) {
-  return /^AQ\./i.test(String(apiKey || '').trim());
-}
-
 function extractSuggestedModelsFromText(text) {
   const raw = String(text || '');
   const found = [];
@@ -172,11 +166,10 @@ function rankGeminiModel(modelId) {
   const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
   const versionScore = major * 100 + minor * 10;
 
-  let tierScore = 0;
+  let tierScore = 20;
   if (id.includes('flash') && !id.includes('lite')) tierScore = 60;
   else if (id.includes('flash-lite')) tierScore = 50;
   else if (id.includes('pro')) tierScore = 35;
-  else tierScore = 20;
 
   let stabilityScore = 15;
   if (id.includes('exp') || id.includes('preview')) stabilityScore = 5;
@@ -283,7 +276,6 @@ export function autoHealGeminiSettings() {
     // Abaikan bila JSON lama rusak
   }
 
-  // Migrasi satu kali dari v1 (yang mengunci gemini-2.5-flash) ke v2 (auto-discovery + gemini-3.8-flash)
   const hasV2 = Boolean(localStorage.getItem(GEMINI_SETTINGS_STORAGE_KEY));
   const current = getGeminiSettings();
   if (!hasV2 && current.model === 'gemini-2.5-flash') {
@@ -296,7 +288,7 @@ export function autoHealGeminiSettings() {
 }
 
 /* ==========================================================================
-   DUAL-ROUTE RESOLVER & LIVE MODEL DISCOVERY (ZERO-404 ENGINE)
+   DUAL-ROUTE RESOLVER & LIVE MODEL DISCOVERY (AQ. & AIza -> AI STUDIO)
    ========================================================================== */
 function isValidProxyUrl(url) {
   const clean = String(url || '').trim();
@@ -310,16 +302,13 @@ export function getGeminiConnectionInfo(overridePersonalKey = null) {
   );
 
   if (personalKey) {
-    const isVertex = isVertexExpressKey(personalKey);
     return {
       ready: true,
       mode: 'personal',
-      backend: isVertex ? 'vertex-express' : 'ai-studio',
-      endpoint: isVertex ? VERTEX_EXPRESS_BASE : GEMINI_DIRECT_BASE,
+      backend: 'ai-studio',
+      endpoint: GEMINI_DIRECT_BASE,
       apiKey: personalKey,
-      label: isVertex
-        ? 'Menggunakan API Key Pribadi (Vertex Express)'
-        : 'Menggunakan Gemini API Key Pribadi'
+      label: 'Menggunakan Gemini API Key Pribadi'
     };
   }
 
@@ -348,7 +337,7 @@ function requireGeminiRoute(overridePersonalKey = null) {
   const info = getGeminiConnectionInfo(overridePersonalKey);
   if (!info.ready) {
     throw new AiError(
-      'Koneksi AI Gemini belum aktif. Masukkan Gemini API Key pribadi (AIza...) di menu Pengaturan.',
+      'Koneksi AI Gemini belum aktif. Masukkan Gemini API Key pribadi di menu Pengaturan.',
       'NO_AI_ROUTE',
       false
     );
@@ -362,24 +351,15 @@ function requireGeminiRoute(overridePersonalKey = null) {
   };
 }
 
-/**
- * Mengambil daftar model Gemini yang benar-benar aktif dan mendukung generateContent
- * pada API key pribadi atau Cloudflare Worker saat ini.
- */
 export async function fetchAvailableGeminiModels(overridePersonalKey = null, options = {}) {
   const { force = false } = options;
   const info = getGeminiConnectionInfo(overridePersonalKey);
   if (!info.ready) return [];
 
-  const signature = `${info.mode}:${info.backend}:${info.apiKey ? info.apiKey.slice(-8) : info.endpoint}`;
+  const signature = `${info.mode}:${info.apiKey ? info.apiKey.slice(-8) : info.endpoint}`;
   const cacheAgeMs = Date.now() - cachedDiscovery.fetchedAt;
   if (!force && cachedDiscovery.routeSignature === signature && cachedDiscovery.models.length > 0 && cacheAgeMs < 10 * 60 * 1000) {
     return cachedDiscovery.models;
-  }
-
-  // Vertex Express tidak menyediakan endpoint GET /models publik yang sama dengan AI Studio
-  if (info.mode === 'personal' && info.backend === 'vertex-express') {
-    return [...BUILTIN_MODEL_PRIORITY];
   }
 
   const listUrl = info.mode === 'personal'
@@ -415,7 +395,6 @@ export async function fetchAvailableGeminiModels(overridePersonalKey = null, opt
         fetchedAt: Date.now(),
         models: uniqueSorted
       };
-      // Simpan daftar model yang ditemukan agar dropdown Pengaturan selalu mutakhir
       if (overridePersonalKey === null) {
         saveGeminiSettings({ discoveredModels: uniqueSorted });
       }
@@ -454,7 +433,6 @@ function normalizeGeminiContents(rawContents) {
     }
   });
 
-  // Pastikan giliran pertama selalu role 'user' (syarat ketat Gemini API)
   while (normalized.length > 0 && normalized[0].role !== 'user') {
     normalized.shift();
   }
@@ -691,18 +669,15 @@ async function callGemini({
           const mapped = await mapGeminiHttpError(response, modelName);
           lastError = mapped;
 
-          // Kunci salah / akses ditolak -> hentikan segera
           if (mapped.code === 'AUTH_ERROR' || mapped.code === 'PAYLOAD_TOO_LARGE') {
             throw mapped;
           }
 
-          // Jika model menolak responseMimeType JSON -> coba sekali tanpa mimeType
           if (response.status === 400 && useJsonMimeType && /json|response_mime_type|responseMimeType/i.test(mapped.rawDetail)) {
             useJsonMimeType = false;
             continue;
           }
 
-          // SELF-HEALING 404: baca rekomendasi dari error + discovery live dari Google /models
           if (response.status === 404) {
             if (modelName === initialPrimaryModel) {
               initialModelFailed404 = true;
@@ -727,11 +702,9 @@ async function callGemini({
               }
             }
 
-            // Pindah langsung ke kandidat model berikutnya di queue
             break;
           }
 
-          // HTTP 429 / 503: Exponential backoff lalu lanjut model cadangan
           if (response.status === 429 || response.status === 503) {
             if (attempt < RETRY_DELAYS_MS.length) {
               const retryAfterSec = Number(response.headers.get('Retry-After') || 0);
@@ -767,7 +740,6 @@ async function callGemini({
         const text = extractTextFromGeminiResponse(data);
         const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
 
-        // Self-Heal permanen: jika model awal kena 404, simpan model pengganti yang berhasil!
         if (initialModelFailed404 && modelName !== initialPrimaryModel && overrideKey === null) {
           const nextFallback = queue.find((m) => m !== modelName && !triedModels.has(m)) || modelName;
           saveGeminiSettings({
@@ -817,9 +789,6 @@ async function callGemini({
   throw lastError || new AiError('Tidak ada model Gemini aktif yang merespons pada API key ini.', 'NO_ACTIVE_MODEL', false);
 }
 
-/**
- * Wrapper JSON dengan 1x auto-repair otomatis bila JSON terpotong atau backslash LaTeX rusak.
- */
 async function callGeminiJson(options) {
   const res = await callGemini({ ...options, expectJson: true });
   try {
@@ -930,22 +899,21 @@ function buildPinnedNoteDirective(pinnedNote) {
 /* ==========================================================================
    1. TEST GEMINI API CONNECTION (LIVE AUTO-DISCOVERY + AUTO-HEAL + LATENCY)
    ========================================================================== */
-export async function testApiConnection(overridePersonalKey = '', overrideModel = '') {
-  const cleanKey = sanitizePersonalApiKey(overridePersonalKey);
-  const liveModels = await fetchAvailableGeminiModels(cleanKey || null, { force: true });
+export async function testApiConnection(overridePersonalKey = null, overrideModel = '') {
+  const keyArg = overridePersonalKey === null ? null : sanitizePersonalApiKey(overridePersonalKey);
+  const liveModels = await fetchAvailableGeminiModels(keyArg, { force: true });
 
   const requestedModel = sanitizeGeminiModelId(
     overrideModel || getGeminiSettings().model,
     DEFAULT_PRIMARY_MODEL
   );
 
-  // Jika model yang dipilih tidak ada di daftar live API key ini, otomatis pilih model live teratas
   const startModel = liveModels.length > 0 && !liveModels.includes(requestedModel)
     ? liveModels[0]
     : requestedModel;
 
   const res = await callGemini({
-    overrideKey: cleanKey || null,
+    overrideKey: keyArg,
     overrideModel: startModel,
     systemInstruction: 'Balas sangat singkat.',
     contents: [{ role: 'user', parts: [{ text: 'Balas hanya dengan kata: OK' }] }],
@@ -959,13 +927,15 @@ export async function testApiConnection(overridePersonalKey = '', overrideModel 
     liveModels.find((m) => m !== res.usedModel) ||
     res.usedModel;
 
-  // Simpan otomatis model yang terbukti aktif beserta daftar model live
-  saveGeminiSettings({
-    apiKey: cleanKey,
+  const settingsPatch = {
     model: res.usedModel,
     fallbackModel: bestFallback,
     discoveredModels: liveModels.length > 0 ? liveModels : [res.usedModel]
-  });
+  };
+  if (keyArg !== null) {
+    settingsPatch.apiKey = keyArg;
+  }
+  saveGeminiSettings(settingsPatch);
 
   return {
     ok: true,
@@ -1080,7 +1050,6 @@ WAJIB kembalikan objek JSON dengan struktur persis berikut:
       onStatus: onProgress
     });
   } catch (err) {
-    // Jika pengiriman biner PDF gagal (400/413) tetapi teks ekstraksi tersedia, otomatis fallback ke teks
     if (hasNativePart && textOnlyParts.length > 0 && ['BAD_REQUEST', 'PAYLOAD_TOO_LARGE'].includes(err?.code)) {
       if (onProgress) onProgress('Beralih otomatis ke mode teks terstruktur dokumen...');
       parsed = await callGeminiJson({
