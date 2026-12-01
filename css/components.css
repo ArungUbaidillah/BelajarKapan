@@ -4,7 +4,8 @@
    - Clean Fluid Adaptive Scramble Hero (Large Desktop + Balanced Mobile)
    - Interactive Clickable Citation Badges + Active Ocean-Cyan Rim Glow
    - Custom HiDPI Smoked Glass PDF Viewer Toolbar, Pages & Text Fallback
-   - Full Study, Exam Prep, Quiz, Flashcards, Mistake Vault & Tutor UI
+   - Surgical Mobile Polish (<= 899px): Top Header Glass Capsule, Full Hero
+     Dropzone Visibility, & Centered Bottom Dock Pill Labels
    ========================================================================== */
 
 /* ---- TIER 1 & TIER 2 GLASS SURFACES ---- */
@@ -329,17 +330,21 @@
 .mobile-glass-dock {
   position: relative;
   flex: 1 1 auto;
+  min-width: 0;
   display: flex;
   align-items: center;
   padding: 4px;
+  gap: 2px;
   border-radius: var(--radius-pill);
 }
 
 .mobile-dock-btn {
   position: relative;
   z-index: 1;
-  flex: 1 1 0;
+  flex: 1 1 auto;
+  min-width: 0;
   min-height: 48px;
+  padding: 6px 8px;
   border: 0;
   border-radius: var(--radius-pill);
   background: transparent;
@@ -348,9 +353,12 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
-  font-size: 0.67rem;
+  gap: 3px;
+  font-size: 0.65rem;
   font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 1.1;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -378,7 +386,7 @@
 
 .mobile-chat-fab {
   flex: 0 0 auto;
-  min-width: 62px;
+  min-width: 60px;
   height: 56px;
   padding: 0 14px;
   border-radius: var(--radius-pill);
@@ -387,10 +395,16 @@
   align-items: center;
   justify-content: center;
   gap: 2px;
-  color: var(--accent-cyan);
-  font-size: 0.68rem;
+  color: var(--text-primary);
+  font-size: 0.66rem;
   font-weight: 700;
+  line-height: 1.1;
   cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-apple);
+}
+
+.mobile-chat-fab:active {
+  transform: scale(0.95);
 }
 
 /* ---- SEGMENTED CONTROLS (CONVEX GLASS LENS INDICATOR) ---- */
@@ -850,25 +864,6 @@
 
 [data-theme="light"] .hub-display-title {
   text-shadow: none;
-}
-
-@media (max-width: 600px) {
-  .study-hub {
-    min-height: min(60dvh, 450px);
-    gap: 22px;
-    padding: 16px 2px;
-  }
-
-  .hub-header {
-    min-height: calc(clamp(1.75rem, 7.5vw, 2.35rem) * 1.18 * 2);
-  }
-
-  .hub-display-title {
-    font-size: clamp(1.75rem, 7.5vw, 2.35rem);
-    letter-spacing: -0.028em;
-    line-height: 1.14;
-    max-width: 100%;
-  }
 }
 
 /* Nested Smoked Glass Dropzone (Matching Reference) */
@@ -2655,8 +2650,102 @@
   gap: 8px;
 }
 
-/* ---- MOBILE TOUCH TARGET HARDENING (< 900px) ---- */
+/* ==========================================================================
+   SURGICAL MOBILE POLISH (<= 899px ONLY)
+   - Restored Top Bar Glass Capsules (Sidebar Circle + Title Pill + Actions Pill)
+   - Full-Viewport Unclipped Hero & Glass Dropzone
+   - Clean Breathing Room on Active Bottom Dock Pill ("Rangkuman")
+   ========================================================================== */
 @media (max-width: 899px) {
+  /* Top Bar Left: Circular Glass Sidebar Button */
+  .sidebar-open-trigger.glass-icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    border-radius: var(--radius-pill);
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+  }
+
+  /* Top Bar Center-Left: Restored Liquid Glass Capsule Around Title & Subtitle */
+  .workspace-identity {
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: 100%;
+    min-height: 44px;
+    padding: 6px 14px;
+    justify-content: center;
+    border-radius: var(--radius-pill);
+    background: var(--glass-capsule-bg);
+    border: 1px solid var(--glass-capsule-border);
+    box-shadow: var(--glass-capsule-shadow);
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+  }
+
+  .workspace-title {
+    font-size: 0.84rem;
+    line-height: 1.15;
+  }
+
+  .workspace-subtitle {
+    font-size: 0.68rem;
+    line-height: 1.15;
+  }
+
+  /* Top Bar Right: Matching 44px Glass Actions Capsule */
+  .top-actions-capsule {
+    height: 44px;
+    padding: 3px 4px;
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+  }
+
+  .capsule-btn {
+    width: 38px;
+    height: 38px;
+  }
+
+  /* Clean Full-Visibility Mobile Hero & Glass Dropzone (Zero Clipping) */
+  .study-hub {
+    min-height: auto;
+    height: auto;
+    justify-content: flex-start;
+    padding: 26px 8px 24px;
+    gap: 22px;
+  }
+
+  .hub-dropzone {
+    padding: 26px 18px;
+    gap: 10px;
+  }
+
+  /* Balanced Bottom Dock Tab Spacing (Prevents "Rangkuman" Cramping) */
+  .mobile-glass-dock {
+    padding: 4px 5px;
+    gap: 2px;
+  }
+
+  .mobile-dock-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 48px;
+    padding: 6px 9px;
+    gap: 3px;
+    font-size: 0.66rem;
+    letter-spacing: -0.01em;
+    line-height: 1.1;
+    white-space: nowrap;
+  }
+
+  .mobile-dock-indicator {
+    top: 4px;
+    bottom: 4px;
+    border-radius: var(--radius-pill);
+  }
+
+  /* Mobile Touch Target Hardening */
   .pdf-ctrl-btn {
     width: 40px;
     height: 40px;
@@ -2669,5 +2758,51 @@
   .citation-badge.is-clickable {
     padding: 5px 11px;
     font-size: 0.76rem;
+  }
+}
+
+@media (max-width: 600px) {
+  .study-hub {
+    min-height: auto;
+    height: auto;
+    padding: 22px 4px 20px;
+    gap: 20px;
+  }
+
+  .hub-header {
+    min-height: calc(clamp(1.75rem, 7.5vw, 2.35rem) * 1.18 * 2);
+  }
+
+  .hub-display-title {
+    font-size: clamp(1.75rem, 7.5vw, 2.35rem);
+    letter-spacing: -0.028em;
+    line-height: 1.14;
+    max-width: 100%;
+  }
+
+  .hub-dropzone {
+    padding: 24px 16px;
+  }
+
+  .mobile-dock-btn {
+    padding: 6px 7px;
+    font-size: 0.64rem;
+  }
+}
+
+@media (max-width: 390px) {
+  .workspace-identity {
+    padding: 5px 11px;
+  }
+
+  .mobile-dock-btn {
+    padding: 6px 6px;
+    font-size: 0.62rem;
+    letter-spacing: -0.015em;
+  }
+
+  .mobile-chat-fab {
+    min-width: 56px;
+    padding: 0 11px;
   }
 }
