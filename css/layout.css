@@ -5,8 +5,8 @@
    - Twin Smoked Glass Cards in Split-View (440ms cubic-bezier(0.22, 1, 0.36, 1))
    - Clean Desktop Top-Left (hides duplicate idle header when sidebar is open)
    - Top-Center Floating Toast Container (never overlaps Tutor AI panel)
-   - Surgical Mobile Fix (<= 899px): Full-Height Card, Zero Tutor Leak,
-     Mobile Slide-Up PDF Sheet & 60fps Adaptive Blur
+   - Surgical Mobile Fix (<= 899px): Zero Stacking-Context Trap, Sharp Sidebar
+     Above Scrim Backdrop, 3-Orb Mobile Aurora, & Locked 60fps GPU Transitions
    ========================================================================== */
 
 /* ---- 5-ORB MOVING CORAL & OCEAN-TEAL AURORA (60FPS GPU RADIAL GRADIENTS) ---- */
@@ -878,11 +878,11 @@ body.tab-hidden .ambient-orb {
 }
 
 /* ==========================================================================
-   SURGICAL MOBILE & TABLET LAYOUT FIX (<= 899px ONLY)
-   - Full-height Smoked Glass main card extending cleanly behind Bottom Dock
-   - Zero Tutor AI leak behind dock (position: fixed + 115% hidden off-screen)
-   - Isolated Mobile Slide-Up PDF Sheet + Top Glass Header Capsule
-   - 60fps Adaptive Blur & Scroll Containment
+   SURGICAL MOBILE FIX (<= 899px ONLY)
+   1) Release Stacking-Context Trap on wrapper containers so fixed drawers sit
+      cleanly ABOVE the non-blurred scrim backdrop (zero sidebar blur bug)
+   2) Locked 60fps GPU Performance: 3-orb mobile aurora, smart glass without
+      heavy scroll blur, pure transform+opacity compositor transitions
    ========================================================================== */
 @media (max-width: 899px) {
   .desktop-only {
@@ -897,6 +897,40 @@ body.tab-hidden .ambient-orb {
     display: flex !important;
   }
 
+  /* Optimasi Aurora Mobile: 3 Orb Utama Coral & Ocean Teal, setengah beban overdraw */
+  .orb-4,
+  .orb-5 {
+    display: none !important;
+  }
+
+  .orb-1 {
+    animation-duration: 24s;
+  }
+
+  .orb-2 {
+    animation-duration: 28s;
+  }
+
+  .orb-3 {
+    animation-duration: 32s;
+  }
+
+  /* Lepas Stacking-Context Trap pada semua container pembungkus mobile */
+  .app-shell,
+  .spatial-body,
+  .workspace-grid,
+  .workspace-column.main-stage,
+  .stage-split-shell,
+  .stage-split-shell.is-split-open {
+    z-index: auto !important;
+    transform: none !important;
+    filter: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    isolation: auto !important;
+    contain: none !important;
+  }
+
   .app-shell {
     height: 100dvh;
     min-height: 100dvh;
@@ -909,6 +943,8 @@ body.tab-hidden .ambient-orb {
   }
 
   .spatial-topbar {
+    position: relative;
+    z-index: 10;
     flex: 0 0 auto;
     grid-template-columns: minmax(0, 1fr) auto;
     min-height: 46px;
@@ -933,6 +969,7 @@ body.tab-hidden .ambient-orb {
     padding: 0;
     overflow: hidden;
     background: transparent !important;
+    transition: none !important;
   }
 
   .workspace-column.main-stage {
@@ -947,7 +984,6 @@ body.tab-hidden .ambient-orb {
     background: transparent !important;
   }
 
-  /* Reset total Desktop Split-View Grid di Mobile */
   .stage-split-shell,
   .stage-split-shell.is-split-open {
     display: flex !important;
@@ -960,15 +996,17 @@ body.tab-hidden .ambient-orb {
     width: 100%;
     gap: 0;
     background: transparent !important;
-    transition: none;
+    transition: none !important;
   }
 
   .stage-split-resizer {
     display: none !important;
   }
 
-  /* Full-Height Scrollable Smoked Apple Liquid Glass Main Card */
+  /* Smart Glass Main Card: Tanpa backdrop-filter berat agar scroll 60fps licin */
   .stage-pane-content {
+    position: relative;
+    z-index: 10;
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
@@ -980,14 +1018,18 @@ body.tab-hidden .ambient-orb {
     overscroll-behavior: contain;
     border-radius: 24px 24px 0 0;
     border-bottom: 0;
-    background: var(--glass-stage-bg);
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    background: linear-gradient(160deg, rgba(14, 24, 32, 0.72) 0%, rgba(8, 15, 21, 0.80) 100%);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-top: 1px solid var(--glass-stage-border);
     border-left: 1px solid var(--glass-stage-border);
     border-right: 1px solid var(--glass-stage-border);
     box-shadow: var(--glass-stage-shadow);
     contain: layout paint;
+  }
+
+  [data-theme="light"] .stage-pane-content {
+    background: rgba(255, 255, 255, 0.82);
   }
 
   .workspace-main {
@@ -998,35 +1040,74 @@ body.tab-hidden .ambient-orb {
     contain: none;
   }
 
-  /* Mobile Backdrops & Modals Layering */
-  .drawer-backdrop {
-    z-index: 1020;
+  /* Floating iOS Liquid Glass Bottom Capsule Dock (z-index: 900) */
+  .mobile-floating-bar {
+    position: fixed;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 900;
+    align-items: center;
+    gap: 10px;
   }
 
+  .mobile-glass-dock,
+  .mobile-chat-fab {
+    backdrop-filter: blur(12px) saturate(165%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
+  }
+
+  /* Semua Backdrop Scrim (z-index: 1000, NOL BLUR LAYAR PENUH untuk GPU 60fps) */
+  .drawer-backdrop,
+  .sidebar-backdrop,
+  .mobile-backdrop,
+  .sheet-backdrop,
   .preview-sheet-backdrop {
-    z-index: 1050;
+    position: fixed !important;
+    inset: 0;
+    z-index: 1000 !important;
+    background: rgba(4, 10, 16, 0.58);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    animation: fadeInBackdrop 180ms ease;
+    will-change: opacity;
   }
 
-  .modal-overlay {
-    z-index: 1100;
+  [data-theme="light"] .drawer-backdrop,
+  [data-theme="light"] .sidebar-backdrop,
+  [data-theme="light"] .mobile-backdrop,
+  [data-theme="light"] .sheet-backdrop,
+  [data-theme="light"] .preview-sheet-backdrop {
+    background: rgba(15, 23, 42, 0.34);
   }
 
-  /* Left Sidebar Drawer (100% Hidden Off-Screen When Closed) */
+  /* Sidebar Drawer (z-index: 1050, 100% Tajam Di Atas Scrim, GPU Transform-Only) */
   .sidebar {
     position: fixed !important;
     top: 8px;
     bottom: 8px;
     left: 8px;
-    width: min(86vw, 320px);
-    z-index: 1030;
+    width: min(84vw, 310px);
+    max-width: 310px;
+    z-index: 1050 !important;
     margin: 0;
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
-    transform: translate3d(-115%, 0, 0) !important;
+    border-radius: 24px;
+    background: rgba(11, 20, 27, 0.92);
+    border: 1px solid var(--glass-side-border);
+    box-shadow: var(--glass-side-shadow);
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+    filter: none !important;
+    transform: translate3d(-108%, 0, 0) !important;
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
-    transition: transform 340ms var(--ease-apple), opacity 220ms ease, visibility 0s linear 340ms;
+    will-change: transform;
+    transition: transform 260ms var(--ease-apple), opacity 200ms ease, visibility 260ms;
+  }
+
+  [data-theme="light"] .sidebar {
+    background: rgba(248, 251, 253, 0.94);
   }
 
   .sidebar.is-open {
@@ -1034,11 +1115,16 @@ body.tab-hidden .ambient-orb {
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
-    transition: transform 340ms var(--ease-apple), opacity 220ms ease, visibility 0s linear 0s;
+    transition: transform 260ms var(--ease-apple), opacity 200ms ease, visibility 0s;
   }
 
-  /* Tutor AI Panel: 100% Out of Flow & Zero Leak Behind Bottom Dock */
-  .chat-panel {
+  .sidebar-scroll {
+    overscroll-behavior: contain;
+  }
+
+  /* Tutor AI Sheet (z-index: 1060, GPU Transform-Only, Zero Leak) */
+  .chat-panel,
+  .tutor-panel {
     position: fixed !important;
     left: 8px;
     right: 8px;
@@ -1048,62 +1134,87 @@ body.tab-hidden .ambient-orb {
     height: 85dvh;
     max-height: calc(100dvh - 64px);
     margin: 0;
-    z-index: 1040;
+    z-index: 1060 !important;
     border-radius: 26px 26px 0 0;
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
-    transform: translate3d(0, 115%, 0) !important;
+    background: rgba(11, 20, 27, 0.92);
+    border: 1px solid var(--glass-side-border);
+    box-shadow: var(--glass-side-shadow);
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+    filter: none !important;
+    transform: translate3d(0, 108%, 0) !important;
     opacity: 0 !important;
     visibility: hidden !important;
     pointer-events: none !important;
-    transition: transform 380ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 380ms;
+    will-change: transform;
+    transition: transform 280ms var(--ease-apple), opacity 200ms ease, visibility 280ms;
   }
 
-  .chat-panel.is-open {
+  [data-theme="light"] .chat-panel,
+  [data-theme="light"] .tutor-panel {
+    background: rgba(248, 251, 253, 0.94);
+  }
+
+  .chat-panel.is-open,
+  .tutor-panel.is-open {
     transform: translate3d(0, 0, 0) !important;
     opacity: 1 !important;
     visibility: visible !important;
     pointer-events: auto !important;
-    transition: transform 380ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 0s;
+    transition: transform 280ms var(--ease-apple), opacity 200ms ease, visibility 0s;
   }
 
-  /* Split-View PDF Viewer: Isolated iOS Liquid Glass Slide-Up Sheet */
+  .chat-messages {
+    overscroll-behavior: contain;
+  }
+
+  /* Split-View PDF Viewer Sheet (z-index: 1070, GPU Transform-Only) */
   .stage-pane-preview {
     position: fixed !important;
     inset: auto 0 0 0;
     height: 90dvh;
-    z-index: 1060;
+    z-index: 1070 !important;
     border-radius: 26px 26px 0 0;
     overflow: hidden;
-    background: var(--surface-sheet-mobile);
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    background: rgba(11, 20, 27, 0.94);
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
     border: 0;
     border-top: 1px solid var(--glass-capsule-border);
     box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.55);
-    transform: translate3d(0, 115%, 0);
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
-    transition: transform 420ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 420ms;
+    filter: none !important;
+    transform: translate3d(0, 108%, 0) !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+    will-change: transform;
+    transition: transform 280ms var(--ease-apple), opacity 200ms ease, visibility 280ms;
+  }
+
+  [data-theme="light"] .stage-pane-preview {
+    background: rgba(248, 251, 253, 0.96);
   }
 
   .stage-split-shell:not(.is-split-open) .stage-pane-preview {
-    transform: translate3d(0, 115%, 0);
-    opacity: 0;
-    visibility: hidden;
-    pointer-events: none;
+    transform: translate3d(0, 108%, 0) !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
   }
 
   .stage-split-shell.is-split-open .stage-pane-preview {
-    transform: translate3d(0, 0, 0);
-    opacity: 1;
-    visibility: visible;
-    pointer-events: auto;
-    background: var(--surface-sheet-mobile);
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
-    transition: transform 420ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 0s;
+    transform: translate3d(0, 0, 0) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    background: rgba(11, 20, 27, 0.94);
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+    transition: transform 280ms var(--ease-apple), opacity 200ms ease, visibility 0s;
+  }
+
+  [data-theme="light"] .stage-split-shell.is-split-open .stage-pane-preview {
+    background: rgba(248, 251, 253, 0.96);
   }
 
   .pdf-viewer-shell {
@@ -1112,21 +1223,26 @@ body.tab-hidden .ambient-orb {
     transition: none !important;
   }
 
-  /* Floating iOS Liquid Glass Bottom Capsule Dock */
-  .mobile-floating-bar {
-    position: fixed;
-    left: 12px;
-    right: 12px;
-    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
-    z-index: 950;
-    align-items: center;
-    gap: 10px;
+  /* Modals & Dialogs (z-index: 1100, Non-Blurred Scrim) */
+  .modal-overlay {
+    z-index: 1100 !important;
+    background: rgba(4, 10, 16, 0.62);
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
-  .mobile-glass-dock,
-  .mobile-chat-fab {
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
+  [data-theme="light"] .modal-overlay {
+    background: rgba(15, 23, 42, 0.36);
+  }
+
+  .modal-card {
+    background: rgba(11, 20, 27, 0.96);
+    backdrop-filter: blur(10px) saturate(150%);
+    -webkit-backdrop-filter: blur(10px) saturate(150%);
+  }
+
+  [data-theme="light"] .modal-card {
+    background: rgba(248, 251, 253, 0.97);
   }
 
   .config-grid,
@@ -1136,6 +1252,7 @@ body.tab-hidden .ambient-orb {
 
   .toast-container {
     top: 66px;
+    z-index: 1200 !important;
     max-width: calc(100vw - 24px);
   }
 }
