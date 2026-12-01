@@ -4,8 +4,8 @@
    - Clean Fluid Adaptive Scramble Hero (Large Desktop + Balanced Mobile)
    - Interactive Clickable Citation Badges + Active Ocean-Cyan Rim Glow
    - Custom HiDPI Smoked Glass PDF Viewer Toolbar, Pages & Text Fallback
-   - Surgical Mobile Polish (<= 899px): Top Header Glass Capsule, Full Hero
-     Dropzone Visibility, & Centered Bottom Dock Pill Labels
+   - Surgical Mobile 60fps Polish (<= 899px): Optimal 12px Capsule Blur,
+     Zero Nested Scroll/Drawer Blur, Touch Manipulation, & Coarse-Pointer Guard
    ========================================================================== */
 
 /* ---- TIER 1 & TIER 2 GLASS SURFACES ---- */
@@ -2651,24 +2651,38 @@
 }
 
 /* ==========================================================================
-   SURGICAL MOBILE POLISH (<= 899px ONLY)
-   - Restored Top Bar Glass Capsules (Sidebar Circle + Title Pill + Actions Pill)
-   - Full-Viewport Unclipped Hero & Glass Dropzone
-   - Clean Breathing Room on Active Bottom Dock Pill ("Rangkuman")
+   SURGICAL MOBILE 60FPS POLISH (<= 899px ONLY)
+   - Optimal 12px blur on compact floating capsules (Top Bar & Bottom Dock)
+   - Zero nested backdrop-filter inside scroll cards, sidebar, or chat sheets
+   - Zero tap delay via touch-action: manipulation
    ========================================================================== */
 @media (max-width: 899px) {
-  /* Top Bar Left: Circular Glass Sidebar Button */
+  /* Instant tap response on mobile interactive controls */
+  .btn,
+  .icon-btn,
+  .mobile-dock-btn,
+  .mobile-chat-fab,
+  .segmented-btn,
+  .sidebar-home-btn,
+  .subject-btn,
+  .doc-item-main,
+  .exam-pack-main,
+  .citation-badge.is-clickable,
+  .option-btn {
+    touch-action: manipulation;
+  }
+
+  /* Compact Floating Capsules: Optimal 12px GPU Blur */
   .sidebar-open-trigger.glass-icon-btn {
     width: 44px;
     height: 44px;
     min-width: 44px;
     min-height: 44px;
     border-radius: var(--radius-pill);
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    backdrop-filter: blur(12px) saturate(165%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
   }
 
-  /* Top Bar Center-Left: Restored Liquid Glass Capsule Around Title & Subtitle */
   .workspace-identity {
     flex: 0 1 auto;
     min-width: 0;
@@ -2680,8 +2694,8 @@
     background: var(--glass-capsule-bg);
     border: 1px solid var(--glass-capsule-border);
     box-shadow: var(--glass-capsule-shadow);
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    backdrop-filter: blur(12px) saturate(165%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
   }
 
   .workspace-title {
@@ -2694,17 +2708,51 @@
     line-height: 1.15;
   }
 
-  /* Top Bar Right: Matching 44px Glass Actions Capsule */
   .top-actions-capsule {
     height: 44px;
     padding: 3px 4px;
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    backdrop-filter: blur(12px) saturate(165%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
   }
 
   .capsule-btn {
     width: 38px;
     height: 38px;
+  }
+
+  .toast,
+  .highlight-popover {
+    backdrop-filter: blur(12px) saturate(165%);
+    -webkit-backdrop-filter: blur(12px) saturate(165%);
+  }
+
+  /* Eliminate nested backdrop-filter inside scrolling views, sidebar & sheets */
+  .stage-pane-content .liquid-glass,
+  .sidebar .liquid-glass,
+  .chat-panel .liquid-glass,
+  .hub-dropzone,
+  .dropzone,
+  .summary-hero,
+  .summary-section-card,
+  .tonal-card,
+  .liquid-progress-card,
+  .scan-visualizer-card,
+  .upload-slot-card,
+  .tonal-subcard,
+  .formula-card,
+  .pitfall-item,
+  .indicator-card,
+  .question-card,
+  .mistake-card,
+  .state-card,
+  .flashcard-face {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .chat-exam-lock {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
   }
 
   /* Clean Full-Visibility Mobile Hero & Glass Dropzone (Zero Clipping) */
@@ -2721,7 +2769,7 @@
     gap: 10px;
   }
 
-  /* Balanced Bottom Dock Tab Spacing (Prevents "Rangkuman" Cramping) */
+  /* Balanced Bottom Dock Tab Spacing */
   .mobile-glass-dock {
     padding: 4px 5px;
     gap: 2px;
@@ -2804,5 +2852,19 @@
   .mobile-chat-fab {
     min-width: 56px;
     padding: 0 11px;
+  }
+}
+
+/* Disable pointer spotlight & heavy hover effects on touch devices */
+@media (hover: none), (pointer: coarse) {
+  .glass-spotlight::before,
+  .glass-spotlight::after {
+    display: none !important;
+  }
+
+  .hub-dropzone:hover,
+  .dropzone:hover,
+  .citation-badge.is-clickable:hover {
+    transform: none;
   }
 }
