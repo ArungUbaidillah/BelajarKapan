@@ -1,15 +1,15 @@
 /* ==========================================================================
-   BELAJAR KAPAN: SELF-HEALING GOOGLE GEMINI AI AGENT (ZERO-404 EDITION)
+   BELAJAR KAPAN: SELF-HEALING GOOGLE GEMINI AI AGENT (FAST-FAILOVER EDITION)
    - Dual-Route Priority:
      1) Gemini API Key Pribadi (AQ. / AIza) -> Direct ke Google Gemini API
      2) Default Kosong -> Otomatis ke GEMINI_PROXY_URL (Cloudflare Worker)
-   - Live Model Auto-Discovery via GET /v1beta/models + Auto-Extract model
-     rekomendasi dari pesan 404 Google API (otomatis simpan model yang aktif)
-   - Normalisasi contents anti-400 (merge consecutive same-role turns)
+   - Live Model Auto-Discovery via GET /v1beta/models
+   - Smart Model Ranking: prioritaskan gemini-3.6-flash & gemini-3.5-flash-lite
+     di atas model berat/berbayar (neon/argon/carbon/hydrogen/pro)
+   - Fast Failover: langsung lompat ke model berikutnya saat 404, 503,
+     timeout, atau 429 kuota nol tanpa menunggu berulang kali
    - Native Multimodal inlineData (PDF <= 14 MB & gambar JPEG <= 1600px)
-     dengan fallback otomatis ke teks jika payload biner ditolak
    - Structured JSON Mode + Safe LaTeX/mhchem Parser + 1x Auto-Repair
-   - Exponential Backoff (2s -> 4s -> 8s) untuk HTTP 429/503 + Timeout Guard
    ========================================================================== */
 
 import { getLocalBlob, putItem } from './db.js';
@@ -23,17 +23,18 @@ import { showToast } from './ui.js';
 export const GEMINI_PROXY_URL = 'https://belajar-kapan-groq.arungubaidillah.workers.dev';
 export const GEMINI_DIRECT_BASE = 'https://generativelanguage.googleapis.com/v1beta';
 
-export const DEFAULT_PRIMARY_MODEL = 'gemini-3.8-flash';
-export const DEFAULT_FALLBACK_MODEL = 'gemini-3.0-flash';
+export const DEFAULT_PRIMARY_MODEL = 'gemini-3.6-flash';
+export const DEFAULT_FALLBACK_MODEL = 'gemini-3.5-flash-lite';
 
 const BUILTIN_MODEL_PRIORITY = [
-  'gemini-3.8-flash',
-  'gemini-3.8-flash-lite',
+  'gemini-3.6-flash',
+  'gemini-3.5-flash-lite',
   'gemini-3.5-flash',
+  'gemini-3.8-flash',
+  'gemini-3.7-flash',
   'gemini-3.0-flash',
-  'gemini-2.5-flash',
   'gemini-2.5-flash-lite',
-  'gemini-2.0-flash'
+  'gemini-2.5-flash'
 ];
 
 const EXCLUDED_MODEL_PATTERNS = [
@@ -59,9 +60,9 @@ const GEMINI_SETTINGS_STORAGE_KEY = 'belajar_kapan_gemini_settings_v2';
 const LEGACY_GEMINI_SETTINGS_KEY = 'belajar_kapan_gemini_settings_v1';
 const LEGACY_APP_SETTINGS_KEY = 'belajar_kapan_settings_v2';
 
-const RETRY_DELAYS_MS = [2000, 4000, 8000];
-const DEFAULT_TIMEOUT_MS = 95000;
-const FAST_TIMEOUT_MS = 25000;
+const RETRY_DELAYS_MS = [2000, 4000];
+const DEFAULT_TIMEOUT_MS = 75000;
+const FAST_TIMEOUT_MS = 12000;
 
 let cachedDiscovery = {
   routeSignature: '',
@@ -92,6 +93,7 @@ export class AiError extends Error {
     this.code = code;
     this.retryable = retryable;
     this.status = meta.status || 0;
+    this.isZeroQuota = Boolean(meta.isZeroQuota);
     this.suggestedModels = Array.isArray(meta.suggestedModels) ? meta.suggestedModels : [];
     this.rawDetail = meta.rawDetail || '';
   }
@@ -109,7 +111,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
   } catch (err) {
     if (err?.name === 'AbortError') {
       throw new AiError(
-        'Waktu tunggu respons server Google Gemini habis. Periksa koneksi internet lalu coba lagi.',
+        'Waktu tunggu respons server Google Gemini habis. Server sedang padat, coba lagi beberapa saat.',
         'TIMEOUT',
         true
       );
@@ -121,7 +123,7 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = DEFAULT_TIMEOUT_M
 }
 
 /* ==========================================================================
-   MODEL SANITIZER (100% ASCII HYPHEN '-') & AUTO-HEAL SETTINGS
+   MODEL SANITIZER (100% ASCII HYPHEN '-') & SMART RANKING
    ========================================================================== */
 export function sanitizeGeminiModelId(rawModel, fallback = DEFAULT_PRIMARY_MODEL) {
   const cleaned = String(rawModel || '')
@@ -161,21 +163,28 @@ function extractSuggestedModelsFromText(text) {
 
 function rankGeminiModel(modelId) {
   const id = String(modelId || '').toLowerCase();
+
+  // Model yang terbukti stabil dan responsif selalu berada di puncak daftar
+  if (id === 'gemini-3.6-flash') return 5000;
+  if (id === 'gemini-3.5-flash-lite') return 4900;
+  if (id === 'gemini-3.5-flash') return 4800;
+
   const verMatch = id.match(/^gemini-(\d+)(?:\.(\d+))?/);
   const major = verMatch ? Number(verMatch[1]) : 0;
   const minor = verMatch && verMatch[2] ? Number(verMatch[2]) : 0;
   const versionScore = major * 100 + minor * 10;
 
-  let tierScore = 20;
-  if (id.includes('flash') && !id.includes('lite')) tierScore = 60;
-  else if (id.includes('flash-lite')) tierScore = 50;
-  else if (id.includes('pro')) tierScore = 35;
+  let tierScore = 500;
+  if (id.includes('flash') && !id.includes('lite')) tierScore = 2400;
+  else if (id.includes('flash-lite')) tierScore = 2300;
+  else if (id.includes('pro')) tierScore = 900;
+  else if (/(neon|argon|carbon|hydrogen)/i.test(id)) tierScore = 400;
 
-  let stabilityScore = 15;
+  let stabilityScore = 20;
   if (id.includes('exp') || id.includes('preview')) stabilityScore = 5;
-  if (id.includes('-latest')) stabilityScore = 12;
+  if (id.includes('-latest')) stabilityScore = 15;
 
-  return versionScore * 10 + tierScore + stabilityScore;
+  return tierScore + versionScore + stabilityScore;
 }
 
 export function getGeminiSettings() {
@@ -203,7 +212,7 @@ export function getGeminiSettings() {
       apiKey: sanitizePersonalApiKey(parsed.apiKey),
       model: primary,
       fallbackModel: fallback,
-      discoveredModels: [...new Set(discovered)]
+      discoveredModels: [...new Set(discovered)].sort((a, b) => rankGeminiModel(b) - rankGeminiModel(a))
     };
   } catch {
     return {
@@ -230,6 +239,7 @@ export function saveGeminiSettings(patch = {}) {
   );
   const nextDiscovered = Array.isArray(patch.discoveredModels)
     ? [...new Set(patch.discoveredModels.map((m) => sanitizeGeminiModelId(m, '')).filter(Boolean))]
+        .sort((a, b) => rankGeminiModel(b) - rankGeminiModel(a))
     : current.discoveredModels;
 
   const finalSettings = {
@@ -450,10 +460,11 @@ async function mapGeminiHttpError(response, attemptedModel = '') {
   }
 
   const status = response.status;
+  const isZeroQuota = status === 429 && /limit:\s*0|free_tier|quota exceeded|billing/i.test(detail);
   const suggestedModels = extractSuggestedModelsFromText(detail).filter(
     (m) => m !== sanitizeGeminiModelId(attemptedModel, '')
   );
-  const meta = { status, suggestedModels, rawDetail: detail };
+  const meta = { status, isZeroQuota, suggestedModels, rawDetail: detail };
 
   if (status === 401 || status === 403) {
     return new AiError(
@@ -481,9 +492,9 @@ async function mapGeminiHttpError(response, attemptedModel = '') {
   }
   if (status === 429) {
     return new AiError(
-      `Kuota permintaan Gemini sedang padat (429). Tunggu beberapa detik lalu coba kembali.${detail ? ` Detail: ${detail}` : ''}`,
+      `Kuota permintaan Gemini untuk model ${attemptedModel || 'terpilih'} sedang padat atau terbatas (429).${detail ? ` Detail: ${detail}` : ''}`,
       'RATE_LIMIT',
-      true,
+      !isZeroQuota,
       meta
     );
   }
@@ -568,7 +579,7 @@ function parseAiJson(rawText) {
 }
 
 /* ==========================================================================
-   CORE SELF-HEALING GEMINI CLIENT (AUTO-DISCOVERY + 404 RECOVERY + BACKOFF)
+   CORE SELF-HEALING GEMINI CLIENT (FAST FAILOVER + AUTO-DISCOVERY)
    ========================================================================== */
 function buildInitialModelQueue(preferredModel, fallbackModel, discoveredModels = []) {
   const queue = [];
@@ -579,8 +590,8 @@ function buildInitialModelQueue(preferredModel, fallbackModel, discoveredModels 
 
   pushUnique(preferredModel);
   pushUnique(fallbackModel);
-  discoveredModels.forEach(pushUnique);
   BUILTIN_MODEL_PRIORITY.forEach(pushUnique);
+  discoveredModels.forEach(pushUnique);
 
   return queue;
 }
@@ -601,6 +612,8 @@ async function callGemini({
   overrideKey = null,
   overrideModel = null,
   timeoutMs = DEFAULT_TIMEOUT_MS,
+  maxModelAttempts = 4,
+  retryDelays = RETRY_DELAYS_MS,
   onStatus = null
 }) {
   const route = requireGeminiRoute(overrideKey);
@@ -623,13 +636,16 @@ async function callGemini({
   const initialPrimaryModel = queue[0];
 
   for (let qIdx = 0; qIdx < queue.length; qIdx += 1) {
+    if (triedModels.size >= maxModelAttempts) break;
+
     const modelName = queue[qIdx];
     if (triedModels.has(modelName)) continue;
     triedModels.add(modelName);
 
+    const hasMoreCandidates = triedModels.size < maxModelAttempts && qIdx < queue.length - 1;
     let useJsonMimeType = expectJson;
 
-    for (let attempt = 0; attempt <= RETRY_DELAYS_MS.length; attempt += 1) {
+    for (let attempt = 0; attempt <= retryDelays.length; attempt += 1) {
       const payload = {
         contents: safeContents,
         generationConfig: {
@@ -693,7 +709,7 @@ async function callGemini({
             if (!discoveryAttempted) {
               discoveryAttempted = true;
               if (onStatus) {
-                onStatus(`Model ${modelName} tidak tersedia, mendeteksi model Gemini aktif secara otomatis...`);
+                onStatus(`Model ${modelName} tidak tersedia, mendeteksi model Gemini aktif...`);
               }
               const liveModels = await fetchAvailableGeminiModels(overrideKey, { force: true });
               const freshModels = liveModels.filter((m) => !triedModels.has(m) && !queue.includes(m));
@@ -705,12 +721,44 @@ async function callGemini({
             break;
           }
 
-          if (response.status === 429 || response.status === 503) {
-            if (attempt < RETRY_DELAYS_MS.length) {
+          // Fast failover saat 503 (server padat) atau 429 kuota nol
+          if (response.status === 503) {
+            if (hasMoreCandidates) {
+              if (onStatus) {
+                onStatus(`Model ${modelName} sedang padat (503), beralih otomatis ke model cadangan...`);
+              }
+              break;
+            }
+            if (attempt < retryDelays.length) {
+              const delayMs = retryDelays[attempt];
+              if (!notifiedBusy) {
+                notifiedBusy = true;
+                showToast('Server Gemini sedang sibuk, mencoba ulang otomatis...');
+              }
+              if (onStatus) {
+                onStatus(`Server Gemini sedang sibuk (503), mencoba ulang dalam ${Math.round(delayMs / 1000)} detik...`);
+              }
+              await sleep(delayMs);
+              continue;
+            }
+            break;
+          }
+
+          if (response.status === 429) {
+            if (mapped.isZeroQuota) {
+              break;
+            }
+            if (hasMoreCandidates && attempt >= 1) {
+              if (onStatus) {
+                onStatus(`Antrean ${modelName} penuh (429), beralih ke model cadangan...`);
+              }
+              break;
+            }
+            if (attempt < retryDelays.length) {
               const retryAfterSec = Number(response.headers.get('Retry-After') || 0);
-              const delayMs = retryAfterSec > 0 && retryAfterSec <= 12
+              const delayMs = retryAfterSec > 0 && retryAfterSec <= 10
                 ? retryAfterSec * 1000
-                : RETRY_DELAYS_MS[attempt];
+                : retryDelays[attempt];
 
               if (!notifiedBusy) {
                 notifiedBusy = true;
@@ -726,8 +774,9 @@ async function callGemini({
           }
 
           if (response.status >= 500) {
-            if (attempt < 1) {
-              await sleep(RETRY_DELAYS_MS[attempt]);
+            if (hasMoreCandidates) break;
+            if (attempt < Math.min(1, retryDelays.length)) {
+              await sleep(retryDelays[attempt]);
               continue;
             }
             break;
@@ -741,7 +790,7 @@ async function callGemini({
         const latencyMs = Math.max(1, Math.round(performance.now() - startedAt));
 
         if (initialModelFailed404 && modelName !== initialPrimaryModel && overrideKey === null) {
-          const nextFallback = queue.find((m) => m !== modelName && !triedModels.has(m)) || modelName;
+          const nextFallback = queue.find((m) => m !== modelName && !triedModels.has(m)) || DEFAULT_FALLBACK_MODEL;
           saveGeminiSettings({
             model: modelName,
             fallbackModel: nextFallback
@@ -762,12 +811,14 @@ async function callGemini({
             throw err;
           }
           lastError = err;
-          if (err.code === 'MODEL_NOT_FOUND') break;
-          if (err.retryable && attempt < 2) {
-            await sleep(RETRY_DELAYS_MS[attempt]);
+          if (err.code === 'MODEL_NOT_FOUND' || (err.code === 'TIMEOUT' && hasMoreCandidates)) {
+            break;
+          }
+          if (err.retryable && attempt < Math.min(1, retryDelays.length)) {
+            await sleep(retryDelays[attempt]);
             continue;
           }
-          if (qIdx < queue.length - 1) break;
+          if (hasMoreCandidates) break;
           throw err;
         }
 
@@ -777,8 +828,8 @@ async function callGemini({
           true
         );
         lastError = netErr;
-        if (attempt < 2) {
-          await sleep(RETRY_DELAYS_MS[attempt]);
+        if (attempt < Math.min(1, retryDelays.length)) {
+          await sleep(retryDelays[attempt]);
           continue;
         }
         throw netErr;
@@ -786,7 +837,7 @@ async function callGemini({
     }
   }
 
-  throw lastError || new AiError('Tidak ada model Gemini aktif yang merespons pada API key ini.', 'NO_ACTIVE_MODEL', false);
+  throw lastError || new AiError('Tidak ada model Gemini aktif yang merespons saat ini.', 'NO_ACTIVE_MODEL', false);
 }
 
 async function callGeminiJson(options) {
@@ -897,7 +948,7 @@ function buildPinnedNoteDirective(pinnedNote) {
 }
 
 /* ==========================================================================
-   1. TEST GEMINI API CONNECTION (LIVE AUTO-DISCOVERY + AUTO-HEAL + LATENCY)
+   1. TEST GEMINI API CONNECTION (CEPAT, 512 TOKEN, FAST FAILOVER)
    ========================================================================== */
 export async function testApiConnection(overridePersonalKey = null, overrideModel = '') {
   const keyArg = overridePersonalKey === null ? null : sanitizePersonalApiKey(overridePersonalKey);
@@ -919,13 +970,15 @@ export async function testApiConnection(overridePersonalKey = null, overrideMode
     contents: [{ role: 'user', parts: [{ text: 'Balas hanya dengan kata: OK' }] }],
     expectJson: false,
     temperature: 0,
-    maxOutputTokens: 16,
-    timeoutMs: FAST_TIMEOUT_MS
+    maxOutputTokens: 512,
+    timeoutMs: FAST_TIMEOUT_MS,
+    maxModelAttempts: 4,
+    retryDelays: []
   });
 
   const bestFallback = liveModels.find((m) => m !== res.usedModel && m.includes('flash')) ||
     liveModels.find((m) => m !== res.usedModel) ||
-    res.usedModel;
+    DEFAULT_FALLBACK_MODEL;
 
   const settingsPatch = {
     model: res.usedModel,
