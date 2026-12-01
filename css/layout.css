@@ -1,95 +1,92 @@
 /* ==========================================================================
    BELAJAR KAPAN: SPATIAL 3-WINDOW LAYOUT & ULTRA-SMOOTH SPLIT-VIEW ENGINE
-   - Pure Smoked Apple iOS Liquid Glass + 5 Orb Coral & Ocean-Teal Aurora
-   - Grid-powered Split-View (440ms cubic-bezier(0.22, 1, 0.36, 1))
-   - Resizable Divider Handle (35% - 68%) with 0ms drag latency
-   - Responsive Mobile Slide-Up Sheet (< 900px) with 44px touch targets
+   - Pure Smoked Apple iOS Liquid Glass + 5-Orb Moving Coral & Ocean Teal Aurora
+   - Transparent Layout Wrappers so Aurora shines clearly behind every glass card
+   - Twin Smoked Glass Cards in Split-View (440ms cubic-bezier(0.22, 1, 0.36, 1))
+   - Clean Desktop Top-Left (hides duplicate idle header when sidebar is open)
+   - Top-Center Floating Toast Container (never overlaps Tutor AI panel)
+   - Mobile 60fps Optimization (< 900px): Adaptive Blur & Slide-Up PDF Sheet
    ========================================================================== */
 
-/* ---- AMBIENT 5-ORB CORAL & OCEAN-TEAL AURORA ---- */
+/* ---- 5-ORB MOVING CORAL & OCEAN-TEAL AURORA (60FPS GPU RADIAL GRADIENTS) ---- */
 .ambient-canvas {
   position: fixed;
   inset: 0;
   z-index: 0;
   overflow: hidden;
   pointer-events: none;
-  background: var(--bg-base, #060d13);
+  background-color: var(--bg-base);
 }
 
 .ambient-orb {
   position: absolute;
-  border-radius: 999px;
-  filter: blur(72px);
-  opacity: 0.44;
+  border-radius: 50%;
   transform: translate3d(0, 0, 0);
   will-change: transform;
+  pointer-events: none;
 }
 
+/* Orb 1: Primary Warm Coral Sunset (Kanan Atas di balik Tutor AI & Top Bar) */
 .orb-1 {
-  width: 52vmax;
-  height: 52vmax;
-  top: -16vmax;
-  left: -10vmax;
-  background: radial-gradient(circle, rgba(242, 107, 88, 0.42) 0%, rgba(242, 107, 88, 0) 70%);
-  animation: orbFloatA 26s ease-in-out infinite alternate;
+  width: 68vmax;
+  height: 68vmax;
+  top: -24vmax;
+  right: -16vmax;
+  background: var(--orb-1-bg);
+  animation: orbFlow1 16s ease-in-out infinite alternate;
 }
 
+/* Orb 2: Secondary Soft Coral-Peach (Kiri Bawah ke Tengah Kanan) */
 .orb-2 {
-  width: 48vmax;
-  height: 48vmax;
-  top: -8vmax;
-  right: -12vmax;
-  background: radial-gradient(circle, rgba(20, 184, 166, 0.38) 0%, rgba(20, 184, 166, 0) 70%);
-  animation: orbFloatB 30s ease-in-out infinite alternate;
+  width: 62vmax;
+  height: 62vmax;
+  bottom: -24vmax;
+  left: -10vmax;
+  background: var(--orb-2-bg);
+  animation: orbFlow2 20s ease-in-out infinite alternate;
 }
 
+/* Orb 3: Deep Ocean Teal (Kiri Atas di balik Sidebar & Top Bar) */
 .orb-3 {
-  width: 46vmax;
-  height: 46vmax;
-  bottom: -18vmax;
-  left: 18vmax;
-  background: radial-gradient(circle, rgba(38, 152, 198, 0.36) 0%, rgba(38, 152, 198, 0) 70%);
-  animation: orbFloatC 28s ease-in-out infinite alternate;
+  width: 74vmax;
+  height: 74vmax;
+  top: -26vmax;
+  left: -20vmax;
+  background: var(--orb-3-bg);
+  animation: orbFlow3 24s ease-in-out infinite alternate;
 }
 
+/* Orb 4: Nordic Deep Sapphire (Area Tengah-Bawah) */
 .orb-4 {
-  width: 40vmax;
-  height: 40vmax;
-  bottom: -14vmax;
-  right: 8vmax;
-  background: radial-gradient(circle, rgba(244, 132, 95, 0.32) 0%, rgba(244, 132, 95, 0) 72%);
-  animation: orbFloatD 32s ease-in-out infinite alternate;
+  width: 78vmax;
+  height: 78vmax;
+  bottom: -30vmax;
+  right: 12vmax;
+  background: var(--orb-4-bg);
+  animation: orbFlow4 28s ease-in-out infinite alternate;
 }
 
+/* Orb 5: Warm Dusk Amber (Mengalir halus di tengah kanvas) */
 .orb-5 {
-  width: 34vmax;
-  height: 34vmax;
-  top: 32vh;
-  left: 42vw;
-  background: radial-gradient(circle, rgba(16, 163, 178, 0.26) 0%, rgba(16, 163, 178, 0) 72%);
-  animation: orbFloatE 24s ease-in-out infinite alternate;
+  width: 56vmax;
+  height: 56vmax;
+  top: 22vh;
+  left: 32vw;
+  background: var(--orb-5-bg);
+  animation: orbFlow5 32s ease-in-out infinite alternate;
 }
 
 .ambient-vignette {
   position: absolute;
   inset: 0;
-  background: radial-gradient(ellipse at 50% 45%, transparent 38%, rgba(4, 9, 14, 0.54) 100%);
-}
-
-[data-theme="light"] .ambient-canvas {
-  background: var(--bg-base, #eef4f7);
-}
-
-[data-theme="light"] .ambient-orb {
-  opacity: 0.34;
-}
-
-[data-theme="light"] .ambient-vignette {
-  background: radial-gradient(ellipse at 50% 45%, transparent 46%, rgba(15, 23, 42, 0.06) 100%);
+  background: var(--ambient-vignette-bg);
 }
 
 [data-ambient-motion="paused"] .ambient-orb,
-[data-exam-active="true"] .ambient-orb {
+[data-exam-active="true"] .ambient-orb,
+body.static-ambient .ambient-orb,
+body.exam-mode-active .ambient-orb,
+body.tab-hidden .ambient-orb {
   animation-play-state: paused !important;
 }
 
@@ -99,29 +96,29 @@
   }
 }
 
-@keyframes orbFloatA {
+@keyframes orbFlow1 {
   0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(7vw, 6vh, 0) scale(1.08); }
+  100% { transform: translate3d(-10vw, 11vh, 0) scale(1.12); }
 }
 
-@keyframes orbFloatB {
+@keyframes orbFlow2 {
   0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(-8vw, 8vh, 0) scale(1.1); }
+  100% { transform: translate3d(16vw, -12vh, 0) scale(1.09); }
 }
 
-@keyframes orbFloatC {
+@keyframes orbFlow3 {
   0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(6vw, -7vh, 0) scale(1.06); }
+  100% { transform: translate3d(12vw, 9vh, 0) scale(1.08); }
 }
 
-@keyframes orbFloatD {
+@keyframes orbFlow4 {
   0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(-6vw, -5vh, 0) scale(1.09); }
+  100% { transform: translate3d(-12vw, -10vh, 0) scale(1.1); }
 }
 
-@keyframes orbFloatE {
-  0% { transform: translate3d(0, 0, 0) scale(1); }
-  100% { transform: translate3d(-5vw, 5vh, 0) scale(1.07); }
+@keyframes orbFlow5 {
+  0% { transform: translate3d(0, 0, 0) scale(0.96); }
+  100% { transform: translate3d(-8vw, 8vh, 0) scale(1.12); }
 }
 
 /* ---- AUTH GATE LAYOUT ---- */
@@ -133,17 +130,14 @@
   align-items: center;
   justify-content: center;
   padding: clamp(16px, 4vw, 32px);
-}
-
-.auth-gate[hidden] {
-  display: none !important;
+  background: transparent;
 }
 
 .auth-glass-card {
   width: 100%;
   max-width: 430px;
   padding: clamp(22px, 4vw, 30px);
-  border-radius: 26px;
+  border-radius: var(--radius-panel);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -155,32 +149,30 @@
   padding: 40px 28px;
 }
 
-/* ---- MAIN APP SHELL ---- */
+/* ---- MAIN APP SHELL (100% TRANSPARENT WRAPPER OVER AURORA) ---- */
 .app-shell {
   position: relative;
-  z-index: 2;
+  z-index: 1;
   height: 100dvh;
   width: 100%;
   display: flex;
   flex-direction: column;
-  padding: 12px 14px 14px;
-  gap: 12px;
+  padding: var(--shell-pad);
+  gap: var(--shell-gap);
   overflow: hidden;
-}
-
-.app-shell[hidden] {
-  display: none !important;
+  background: transparent !important;
 }
 
 /* ---- TOP FLOATING SPATIAL BAR ---- */
 .spatial-topbar {
   flex: 0 0 auto;
-  min-height: 54px;
+  min-height: 52px;
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   align-items: center;
   gap: 12px;
   z-index: 10;
+  background: transparent;
 }
 
 .topbar-left {
@@ -202,13 +194,14 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  transition: opacity 220ms ease;
 }
 
 .workspace-title {
-  font-size: 0.98rem;
+  font-size: 0.96rem;
   font-weight: 700;
   letter-spacing: -0.02em;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -216,22 +209,38 @@
 }
 
 .workspace-subtitle {
-  font-size: 0.76rem;
-  color: var(--text-secondary, #94a3b8);
+  font-size: 0.74rem;
+  color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   line-height: 1.25;
 }
 
+/* Clean Desktop Top-Left: Hide duplicate trigger & idle brand when sidebar is open */
+@media (min-width: 900px) {
+  .app-shell:not(.sidebar-collapsed) .sidebar-open-trigger {
+    display: none;
+  }
+
+  .app-shell:not(.sidebar-collapsed) .workspace-identity.is-idle-brand {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
 /* ---- SPATIAL 3-WINDOW WORKSPACE BODY ---- */
 .spatial-body {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-height: 0;
   display: grid;
   grid-template-columns: 282px minmax(0, 1fr) 348px;
-  gap: 12px;
-  transition: grid-template-columns 380ms cubic-bezier(0.22, 1, 0.36, 1), gap 320ms ease;
+  gap: var(--shell-gap);
+  background: transparent !important;
+  transition: grid-template-columns 380ms var(--ease-apple), gap 320ms ease;
 }
 
 .app-shell.sidebar-collapsed .spatial-body {
@@ -250,6 +259,7 @@
   opacity: 0;
   pointer-events: none;
   border-color: transparent;
+  box-shadow: none;
   overflow: hidden;
   padding-inline: 0;
   transform: translate3d(-14px, 0, 0);
@@ -259,6 +269,7 @@
   opacity: 0;
   pointer-events: none;
   border-color: transparent;
+  box-shadow: none;
   overflow: hidden;
   padding-inline: 0;
   transform: translate3d(14px, 0, 0);
@@ -269,22 +280,27 @@
   min-width: 0;
 }
 
-/* ---- LEFT SIDEBAR ---- */
+/* ---- TIER 2: LEFT SPATIAL SIDEBAR ---- */
 .sidebar {
   min-height: 0;
   min-width: 0;
-  border-radius: 22px;
+  border-radius: var(--radius-panel);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  transition: opacity 280ms ease, transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--glass-side-bg);
+  backdrop-filter: var(--glass-side-blur);
+  -webkit-backdrop-filter: var(--glass-side-blur);
+  border: 1px solid var(--glass-side-border);
+  box-shadow: var(--glass-side-shadow);
+  transition: opacity 280ms ease, transform 360ms var(--ease-apple), border-color 240ms ease;
 }
 
 .sidebar-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 14px 10px 16px;
+  padding: 16px 14px 10px 18px;
   gap: 8px;
   flex: 0 0 auto;
 }
@@ -293,11 +309,15 @@
   display: inline-flex;
   align-items: center;
   text-decoration: none;
-  color: var(--text-primary, #f1f5f9);
+  color: var(--text-primary);
+}
+
+.brand-wordmark:hover {
+  text-decoration: none;
 }
 
 .brand-title {
-  font-size: 1.02rem;
+  font-size: 1.04rem;
   font-weight: 700;
   letter-spacing: -0.025em;
 }
@@ -325,10 +345,6 @@
   flex-direction: column;
 }
 
-.sidebar-mode-pane[hidden] {
-  display: none !important;
-}
-
 .sidebar-primary-action {
   padding: 0 12px 12px;
   flex: 0 0 auto;
@@ -343,6 +359,7 @@
   flex-direction: column;
   gap: 16px;
   overscroll-behavior: contain;
+  contain: layout paint;
 }
 
 .sidebar-section {
@@ -359,11 +376,11 @@
 }
 
 .sidebar-heading {
-  font-size: 0.72rem;
+  font-size: 0.71rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -378,24 +395,32 @@
 .sidebar-account-footer {
   flex: 0 0 auto;
   padding: 10px 12px 12px;
-  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--border-subtle);
 }
 
 /* ==========================================================================
-   CENTER SPATIAL STAGE & ULTRA-SMOOTH 2-COLUMN SPLIT-VIEW SHELL
+   CENTER STAGE WRAPPER (TRANSPARENT) & TWIN SMOKED GLASS SPLIT-VIEW CARDS
    ========================================================================== */
 .workspace-column.main-stage {
+  position: relative;
+  z-index: 1;
   min-height: 0;
   min-width: 0;
-  border-radius: 22px;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
-  position: relative;
+  overflow: visible;
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: 0;
 }
 
 .stage-split-shell {
   --split-left: 50%;
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-height: 0;
   min-width: 0;
@@ -403,12 +428,15 @@
   display: grid;
   grid-template-columns: 1fr 0px 0fr;
   gap: 0;
-  transition: grid-template-columns 380ms cubic-bezier(0.32, 0.72, 0, 1);
+  background: transparent !important;
+  border: none !important;
+  box-shadow: none !important;
+  transition: grid-template-columns var(--dur-split-close) var(--ease-close);
 }
 
 .stage-split-shell.is-split-open {
-  grid-template-columns: minmax(320px, var(--split-left, 50%)) 12px minmax(320px, 1fr);
-  transition: grid-template-columns 440ms cubic-bezier(0.22, 1, 0.36, 1);
+  grid-template-columns: minmax(320px, var(--split-left, 50%)) 14px minmax(320px, 1fr);
+  transition: grid-template-columns var(--dur-split-open) var(--ease-apple);
 }
 
 .stage-split-shell.is-resizing {
@@ -422,14 +450,21 @@
   -webkit-user-select: none;
 }
 
-/* Left Content Pane */
+/* TIER 3 CARD A: Left Content Smoked Apple Liquid Glass Card (Always Framed) */
 .stage-pane-content {
   min-width: 0;
   min-height: 0;
+  height: 100%;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
+  border-radius: var(--radius-panel);
+  background: var(--glass-stage-bg);
+  backdrop-filter: var(--glass-stage-blur);
+  -webkit-backdrop-filter: var(--glass-stage-blur);
+  border: 1px solid var(--glass-stage-border);
+  box-shadow: var(--glass-stage-shadow);
 }
 
 .workspace-main {
@@ -437,11 +472,12 @@
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding: clamp(16px, 2.4vw, 28px);
+  padding: clamp(18px, 2.5vw, 30px);
   display: flex;
   flex-direction: column;
   overscroll-behavior: contain;
   scroll-behavior: smooth;
+  contain: layout paint;
 }
 
 .workspace-view {
@@ -453,11 +489,6 @@
   gap: 16px;
 }
 
-.workspace-view[hidden] {
-  display: none !important;
-}
-
-/* Clean vertical centering on Study Hub Home */
 .workspace-view#view-summary {
   flex: 1 0 auto;
 }
@@ -466,7 +497,7 @@
   max-width: 100%;
 }
 
-/* Middle Draggable Resizer */
+/* Middle Transparent Draggable Glass Resizer */
 .stage-split-resizer {
   position: relative;
   min-width: 0;
@@ -479,6 +510,7 @@
   pointer-events: none;
   overflow: hidden;
   touch-action: none;
+  background: transparent;
   transition: opacity 280ms ease;
 }
 
@@ -487,45 +519,30 @@
   pointer-events: auto;
 }
 
-.stage-split-resizer::before {
-  content: '';
-  position: absolute;
-  top: 14px;
-  bottom: 14px;
-  left: 50%;
-  width: 1px;
-  transform: translateX(-50%);
-  background: var(--border-subtle, rgba(255, 255, 255, 0.1));
-  transition: background-color 200ms ease, width 200ms ease;
-}
-
-.stage-split-resizer:hover::before,
-.stage-split-resizer:focus-visible::before,
-.stage-split-shell.is-resizing .stage-split-resizer::before {
-  width: 2px;
-  background: rgba(56, 189, 248, 0.55);
-}
-
 .split-resizer-pill {
   position: relative;
   z-index: 1;
   width: 4px;
-  height: 44px;
-  border-radius: 999px;
-  background: rgba(148, 163, 184, 0.42);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), background-color 200ms ease, height 200ms ease;
+  height: 48px;
+  border-radius: var(--radius-pill);
+  background: rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  transition: transform 200ms var(--ease-apple), background-color 200ms ease, height 200ms ease;
+}
+
+[data-theme="light"] .split-resizer-pill {
+  background: rgba(15, 23, 42, 0.22);
 }
 
 .stage-split-resizer:hover .split-resizer-pill,
 .stage-split-resizer:focus-visible .split-resizer-pill,
 .stage-split-shell.is-resizing .split-resizer-pill {
-  height: 58px;
-  background: rgba(56, 189, 248, 0.85);
-  transform: scaleX(1.18);
+  height: 64px;
+  background: var(--accent-cyan-bright);
+  transform: scaleX(1.22);
 }
 
-/* Right Preview Pane (Desktop Split) */
+/* TIER 3 CARD B: Right Preview Twin Smoked Apple Liquid Glass Card */
 .stage-pane-preview {
   min-width: 0;
   min-height: 0;
@@ -535,12 +552,24 @@
   pointer-events: none;
   display: flex;
   flex-direction: column;
-  transition: opacity 320ms ease;
+  border-radius: var(--radius-panel);
+  border: 1px solid transparent;
+  background: transparent;
+  box-shadow: none;
+  transition:
+    opacity 320ms ease,
+    border-color 320ms ease,
+    box-shadow 360ms ease;
 }
 
 .stage-split-shell.is-split-open .stage-pane-preview {
   opacity: 1;
   pointer-events: auto;
+  background: var(--glass-stage-bg);
+  backdrop-filter: var(--glass-stage-blur);
+  -webkit-backdrop-filter: var(--glass-stage-blur);
+  border-color: var(--glass-stage-border);
+  box-shadow: var(--glass-stage-shadow);
 }
 
 .pdf-viewer-shell {
@@ -550,23 +579,18 @@
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--glass-preview-bg, rgba(8, 16, 24, 0.62));
-  border-left: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  background: transparent;
+  border: 0;
   transform: translate3d(20px, 0, 0) scale(0.985);
   opacity: 0;
-  transition: transform 380ms cubic-bezier(0.32, 0.72, 0, 1), opacity 260ms ease;
+  transition: transform var(--dur-split-close) var(--ease-close), opacity 260ms ease;
   will-change: transform, opacity;
 }
 
 .stage-split-shell.is-split-open .pdf-viewer-shell {
   transform: translate3d(0, 0, 0) scale(1);
   opacity: 1;
-  transition: transform 440ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease;
-}
-
-[data-theme="light"] .pdf-viewer-shell {
-  background: rgba(244, 248, 252, 0.78);
-  border-left-color: rgba(15, 23, 42, 0.09);
+  transition: transform var(--dur-split-open) var(--ease-apple), opacity 320ms ease;
 }
 
 /* ---- VIEW TOOLBARS & SUBHEADERS ---- */
@@ -576,10 +600,6 @@
   justify-content: space-between;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.view-toolbar[hidden] {
-  display: none !important;
 }
 
 .toolbar-group {
@@ -630,25 +650,30 @@
   gap: 16px;
 }
 
-/* ---- RIGHT TUTOR AI CHAT PANEL ---- */
+/* ---- TIER 2: RIGHT SPATIAL TUTOR AI PANEL ---- */
 .chat-panel {
   min-height: 0;
   min-width: 0;
-  border-radius: 22px;
+  border-radius: var(--radius-panel);
   display: flex;
   flex-direction: column;
   overflow: hidden;
   position: relative;
-  transition: opacity 280ms ease, transform 360ms cubic-bezier(0.22, 1, 0.36, 1);
+  background: var(--glass-side-bg);
+  backdrop-filter: var(--glass-side-blur);
+  -webkit-backdrop-filter: var(--glass-side-blur);
+  border: 1px solid var(--glass-side-border);
+  box-shadow: var(--glass-side-shadow);
+  transition: opacity 280ms ease, transform 360ms var(--ease-apple), border-color 240ms ease;
 }
 
 .chat-header {
   flex: 0 0 auto;
-  padding: 14px 14px 12px;
+  padding: 15px 14px 12px;
   display: flex;
   flex-direction: column;
   gap: 10px;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .chat-header-top {
@@ -681,12 +706,13 @@
   flex-direction: column;
   gap: 12px;
   overscroll-behavior: contain;
+  contain: layout paint;
 }
 
 .chat-composer {
   flex: 0 0 auto;
   padding: 10px 12px 12px;
-  border-top: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-top: 1px solid var(--border-subtle);
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -727,14 +753,10 @@
   position: fixed;
   inset: 0;
   z-index: 40;
-  background: rgba(3, 8, 13, 0.56);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
+  background: var(--backdrop-overlay);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   animation: fadeInBackdrop 220ms ease;
-}
-
-.drawer-backdrop[hidden] {
-  display: none !important;
 }
 
 .preview-sheet-backdrop {
@@ -754,23 +776,24 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(3, 8, 13, 0.64);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-}
-
-.modal-overlay[hidden] {
-  display: none !important;
+  background: var(--backdrop-overlay);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
 .modal-card {
   width: 100%;
   max-width: 540px;
   max-height: min(90dvh, 760px);
-  border-radius: 24px;
+  border-radius: var(--radius-panel);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  background: var(--glass-modal-bg);
+  backdrop-filter: var(--glass-modal-blur);
+  -webkit-backdrop-filter: var(--glass-modal-blur);
+  border: 1px solid var(--glass-modal-border);
+  box-shadow: var(--glass-modal-shadow);
 }
 
 .modal-card-sm {
@@ -782,7 +805,7 @@
   align-items: center;
   justify-content: space-between;
   padding: 18px 20px 14px;
-  border-bottom: 1px solid var(--border-subtle, rgba(255, 255, 255, 0.08));
+  border-bottom: 1px solid var(--border-subtle);
 }
 
 .modal-body {
@@ -804,20 +827,23 @@
 .modal-divider {
   border: 0;
   height: 1px;
-  background: var(--border-subtle, rgba(255, 255, 255, 0.09));
+  background: var(--border-subtle);
   margin: 4px 0;
 }
 
-/* ---- TOAST CONTAINER ---- */
+/* ---- TOP-CENTER FLOATING TOAST CONTAINER (NEVER OVERLAPS TUTOR AI) ---- */
 .toast-container {
   position: fixed;
-  top: 74px;
-  right: 18px;
-  z-index: 90;
+  top: 76px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1200;
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: 8px;
-  max-width: min(380px, calc(100vw - 32px));
+  width: max-content;
+  max-width: min(440px, calc(100vw - 32px));
   pointer-events: none;
 }
 
@@ -846,13 +872,12 @@
     grid-template-columns: 256px minmax(0, 1fr) 0px;
   }
   .stage-split-shell.is-split-open {
-    grid-template-columns: minmax(260px, var(--split-left, 50%)) 12px minmax(260px, 1fr);
+    grid-template-columns: minmax(260px, var(--split-left, 50%)) 14px minmax(260px, 1fr);
   }
 }
 
 /* ==========================================================================
-   RESPONSIVE MOBILE & TABLET (< 900px)
-   - Sidebar & Tutor AI Drawer + iOS Liquid Glass Slide-Up PDF Sheet (90dvh)
+   RESPONSIVE MOBILE & TABLET (< 900px) — 60FPS ADAPTIVE BLUR & SLIDE-UP SHEET
    ========================================================================== */
 @media (max-width: 899px) {
   .desktop-only {
@@ -892,10 +917,12 @@
     left: 8px;
     width: min(86vw, 320px);
     z-index: 50;
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
     transform: translate3d(-110%, 0, 0);
     opacity: 1 !important;
     pointer-events: auto !important;
-    transition: transform 340ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 340ms var(--ease-apple);
   }
 
   .sidebar.is-open {
@@ -909,27 +936,19 @@
     bottom: 0;
     height: 86dvh;
     z-index: 52;
-    border-radius: 26px 26px 0 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
     transform: translate3d(0, 105%, 0);
     opacity: 1 !important;
     pointer-events: auto !important;
-    transition: transform 380ms cubic-bezier(0.22, 1, 0.36, 1);
+    transition: transform 380ms var(--ease-apple);
   }
 
   .chat-panel.is-open {
     transform: translate3d(0, 0, 0);
   }
 
-  .workspace-column.main-stage {
-    flex: 1 1 auto;
-    border-radius: 20px;
-  }
-
-  .workspace-main {
-    padding: 14px 14px 24px;
-  }
-
-  /* Split-View becomes iOS Slide-Up Sheet on Mobile */
   .stage-split-shell,
   .stage-split-shell.is-split-open {
     display: flex;
@@ -945,8 +964,16 @@
   .stage-pane-content {
     flex: 1 1 auto;
     width: 100%;
+    border-radius: 22px;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
   }
 
+  .workspace-main {
+    padding: 14px 14px 24px;
+  }
+
+  /* Split-View becomes iOS Slide-Up Glass Sheet on Mobile */
   .stage-pane-preview {
     position: fixed;
     left: 0;
@@ -954,35 +981,32 @@
     bottom: 0;
     height: 90dvh;
     z-index: 55;
-    border-radius: 26px 26px 0 0;
+    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
     overflow: hidden;
     opacity: 1;
     pointer-events: none;
-    transform: translate3d(0, 102%, 0);
-    transition: transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    background: var(--surface-sheet-mobile);
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    border: 0;
+    border-top: 1px solid var(--glass-capsule-border);
     box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.55);
+    transform: translate3d(0, 102%, 0);
+    transition: transform 420ms var(--ease-apple);
   }
 
   .stage-split-shell.is-split-open .stage-pane-preview {
     transform: translate3d(0, 0, 0);
     pointer-events: auto;
+    background: var(--surface-sheet-mobile);
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
   }
 
   .pdf-viewer-shell {
-    border-left: 0;
-    border-top: 1px solid rgba(255, 255, 255, 0.16);
-    border-radius: 26px 26px 0 0;
-    background: rgba(9, 18, 27, 0.92);
-    backdrop-filter: blur(28px) saturate(170%);
-    -webkit-backdrop-filter: blur(28px) saturate(170%);
     transform: none !important;
     opacity: 1 !important;
     transition: none !important;
-  }
-
-  [data-theme="light"] .pdf-viewer-shell {
-    background: rgba(246, 250, 253, 0.96);
-    border-top-color: rgba(15, 23, 42, 0.12);
   }
 
   .mobile-floating-bar {
@@ -995,17 +1019,20 @@
     gap: 8px;
   }
 
+  .mobile-glass-dock,
+  .mobile-chat-fab {
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+  }
+
   .config-grid,
   .dual-upload-grid {
     grid-template-columns: 1fr;
   }
 
   .toast-container {
-    top: auto;
-    bottom: calc(88px + env(safe-area-inset-bottom, 0px));
-    left: 12px;
-    right: 12px;
-    max-width: none;
+    top: 64px;
+    max-width: calc(100vw - 24px);
   }
 }
 
