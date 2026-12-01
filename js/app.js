@@ -80,7 +80,9 @@ const CHAT_MODE_HINTS = {
 
 const HERO_SCRAMBLE_PHRASES = [
   'Mau belajar kapan woi',
-  'Belajar apa hari ini?'
+  'Belajar apa hari ini?',
+   'Blublublub',
+   'Hihu'
 ];
 
 const SMART_COLLAPSE_BREAKPOINT = 1520;
