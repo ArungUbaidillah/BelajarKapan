@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis Google Gemini Native Multimodal dengan sinkronisasi Cloud Firestore, rangkuman bersitasi, persiapan ujian berbasis kisi-kisi multi-dokumen, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
+  <meta name="description" content="Belajar Kapan: ruang kerja belajar pribadi berbasis Google Gemini Native Multimodal dengan sinkronisasi Cloud Firestore, rangkuman bersitasi interaktif, split-view PDF, persiapan ujian berbasis kisi-kisi multi-dokumen, latihan soal, simulasi ujian, flashcards SM-2, dan bank kesalahan.">
   <meta name="theme-color" content="#060D13">
   <title>Belajar Kapan | Ruang Kerja Belajar AI</title>
 
@@ -135,6 +135,7 @@
   <!-- MAIN APPLICATION SHELL (SHOWN ONLY AFTER AUTHENTICATION) -->
   <div class="app-shell" id="appShell" hidden>
     <div class="drawer-backdrop" id="sidebarBackdrop" hidden></div>
+    <div class="drawer-backdrop preview-sheet-backdrop" id="previewBackdrop" hidden></div>
 
     <!-- TOP FLOATING SPATIAL BAR -->
     <header class="spatial-topbar">
@@ -346,152 +347,250 @@
         </div>
       </aside>
 
-      <!-- CENTER SPATIAL GLASS STAGE -->
-      <div class="workspace-column frosted-surface">
-        <main class="workspace-main" id="mainContent" tabindex="-1">
-          <!-- VIEW 1: SUMMARY / HOME (MODE BELAJAR) -->
-          <section class="workspace-view is-active" id="view-summary" data-view-panel="summary" aria-label="Rangkuman Materi">
-            <div class="view-toolbar" id="summaryToolbar" hidden>
-              <div class="toolbar-group">
-                <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleReadingFont" aria-pressed="false">
-                  <span class="material-symbols-rounded" aria-hidden="true">format_size</span>
-                  <span id="readingFontLabel">Font: Serif</span>
-                </button>
-                <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleDocPreview" aria-expanded="false" aria-controls="docPreviewPanel">
-                  <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
-                  <span>Pratinjau</span>
-                </button>
-              </div>
-              <div class="toolbar-group">
-                <button type="button" class="btn btn-glass-subtle btn-sm" id="btnSummaryRegenerate">
-                  <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
-                  <span>Buat Ulang</span>
-                </button>
-                <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickQuiz">
-                  <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
-                  <span>Buat Latihan</span>
-                </button>
-                <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickFlashcards">
-                  <span class="material-symbols-rounded" aria-hidden="true">style</span>
-                  <span>Ekstrak Flashcards</span>
-                </button>
-              </div>
-            </div>
+      <!-- CENTER SPATIAL GLASS STAGE WITH ULTRA-SMOOTH 2-COLUMN SPLIT-VIEW SHELL -->
+      <div class="workspace-column main-stage frosted-surface" id="mainStage">
+        <div class="stage-split-shell" id="stageSplitShell">
+          <!-- CHILD 1: LEFT CONTENT PANE (ALL EXISTING STUDY & EXAM VIEWS) -->
+          <div class="stage-pane-content" id="stagePaneContent">
+            <main class="workspace-main" id="mainContent" tabindex="-1">
+              <!-- VIEW 1: SUMMARY / HOME (MODE BELAJAR) -->
+              <section class="workspace-view is-active" id="view-summary" data-view-panel="summary" aria-label="Rangkuman Materi">
+                <div class="view-toolbar" id="summaryToolbar" hidden>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleReadingFont" aria-pressed="false">
+                      <span class="material-symbols-rounded" aria-hidden="true">format_size</span>
+                      <span id="readingFontLabel">Font: Serif</span>
+                    </button>
+                    <button type="button" class="btn btn-glass-subtle btn-sm" id="btnToggleDocPreview" aria-expanded="false" aria-controls="stagePanePreview">
+                      <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
+                      <span>Pratinjau</span>
+                    </button>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-glass-subtle btn-sm" id="btnSummaryRegenerate">
+                      <span class="material-symbols-rounded" aria-hidden="true">refresh</span>
+                      <span>Buat Ulang</span>
+                    </button>
+                    <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickQuiz">
+                      <span class="material-symbols-rounded" aria-hidden="true">quiz</span>
+                      <span>Buat Latihan</span>
+                    </button>
+                    <button type="button" class="btn btn-glass-accent btn-sm" id="btnQuickFlashcards">
+                      <span class="material-symbols-rounded" aria-hidden="true">style</span>
+                      <span>Ekstrak Flashcards</span>
+                    </button>
+                  </div>
+                </div>
 
-            <div class="doc-preview-panel" id="docPreviewPanel" hidden>
-              <div class="doc-preview-header">
-                <h2 class="doc-preview-title" id="docPreviewTitle">Pratinjau Dokumen</h2>
-                <div class="doc-preview-controls" id="pdfControls" hidden>
-                  <button type="button" class="icon-btn icon-btn-sm" id="btnPdfPrev" aria-label="Halaman sebelumnya">
-                    <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
+                <!-- LEGACY INLINE PREVIEW SLOT (KEPT HIDDEN FOR BACKWARD COMPATIBILITY) -->
+                <div class="doc-preview-panel" id="docPreviewPanel" hidden>
+                  <div class="doc-preview-header">
+                    <h2 class="doc-preview-title" id="docPreviewTitle">Pratinjau Dokumen</h2>
+                    <div class="doc-preview-controls" id="pdfControls" hidden>
+                      <button type="button" class="icon-btn icon-btn-sm" id="btnPdfPrev" aria-label="Halaman sebelumnya">
+                        <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
+                      </button>
+                      <span class="mono-counter" id="pdfPageIndicator">1 / 1</span>
+                      <button type="button" class="icon-btn icon-btn-sm" id="btnPdfNext" aria-label="Halaman berikutnya">
+                        <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
+                      </button>
+                    </div>
+                    <button type="button" class="icon-btn icon-btn-sm" id="btnCloseDocPreview" aria-label="Tutup pratinjau dokumen">
+                      <span class="material-symbols-rounded" aria-hidden="true">close</span>
+                    </button>
+                  </div>
+                  <div class="doc-preview-body" id="docPreviewBody"></div>
+                </div>
+
+                <!-- PINNED NOTE CARD SLOT (PER DOKUMEN) -->
+                <div class="pinned-note-slot" id="summaryPinnedNoteSlot" hidden></div>
+
+                <div class="reading-canvas font-serif" id="summaryContainer"></div>
+              </section>
+
+              <!-- VIEW 2: QUIZ & EXAM SIMULATION -->
+              <section class="workspace-view" id="view-quiz" data-view-panel="quiz" aria-label="Latihan Soal dan Simulasi Ujian" hidden>
+                <div class="view-subheader" id="quizModeHeader">
+                  <div class="segmented-control segmented-two liquid-glass" id="quizSubmodeToggle" role="tablist" aria-label="Pilih mode latihan atau simulasi ujian">
+                    <div class="segmented-indicator" id="quizSubmodeIndicator" aria-hidden="true"></div>
+                    <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-quiz-submode="practice">
+                      <span class="material-symbols-rounded" aria-hidden="true">edit_note</span>
+                      <span>Latihan Mandiri</span>
+                    </button>
+                    <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-quiz-submode="exam">
+                      <span class="material-symbols-rounded" aria-hidden="true">timer</span>
+                      <span>Simulasi Ujian</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="quiz-workspace" id="quizContainer"></div>
+              </section>
+
+              <!-- VIEW 3: SPACED REPETITION FLASHCARDS -->
+              <section class="workspace-view" id="view-flashcards" data-view-panel="flashcards" aria-label="Spaced Repetition Flashcards" hidden>
+                <div class="view-subheader wrap-subheader" id="flashcardsHeader">
+                  <div class="subheader-info">
+                    <h2 class="section-title">Spaced Repetition Flashcards</h2>
+                    <p class="section-meta" id="fcDueStat">0 kartu jatuh tempo hari ini</p>
+                  </div>
+                  <div class="toolbar-group">
+                    <button type="button" class="btn btn-glass-subtle btn-pill btn-sm" id="btnAddManualFlashcard">
+                      <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                      <span>Tambah Kartu</span>
+                    </button>
+                    <button type="button" class="btn btn-primary btn-pill btn-sm" id="btnExtractFlashcards">
+                      <span class="material-symbols-rounded" aria-hidden="true">style</span>
+                      <span>Ekstrak Flashcards</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="flashcards-workspace" id="flashcardsContainer"></div>
+              </section>
+
+              <!-- VIEW 4: MISTAKE VAULT -->
+              <section class="workspace-view" id="view-mistakes" data-view-panel="mistakes" aria-label="Bank Kesalahan" hidden>
+                <div class="view-subheader wrap-subheader" id="mistakesHeader">
+                  <div class="subheader-info">
+                    <h2 class="section-title">Bank Kesalahan</h2>
+                    <p class="section-meta" id="mistakesStat">0 soal tersimpan</p>
+                  </div>
+                  <div class="toolbar-group filter-bar">
+                    <div class="select-wrap">
+                      <label for="mistakeSubjectFilter" class="sr-only">Filter berdasarkan mata pelajaran</label>
+                      <select id="mistakeSubjectFilter" class="input-field select-compact">
+                        <option value="all">Semua Mata Pelajaran</option>
+                      </select>
+                    </div>
+                    <div class="select-wrap" id="mistakeExamPackFilterWrap" hidden>
+                      <label for="mistakeExamPackFilter" class="sr-only">Filter berdasarkan paket ujian</label>
+                      <select id="mistakeExamPackFilter" class="input-field select-compact">
+                        <option value="all">Semua Paket Ujian</option>
+                      </select>
+                    </div>
+                    <div class="select-wrap">
+                      <label for="mistakeStatusFilter" class="sr-only">Filter berdasarkan status penguasaan</label>
+                      <select id="mistakeStatusFilter" class="input-field select-compact">
+                        <option value="unmastered">Belum Tuntas</option>
+                        <option value="mastered">Sudah Dikuasai</option>
+                        <option value="all">Semua Status</option>
+                      </select>
+                    </div>
+                    <button type="button" class="btn btn-primary btn-pill btn-sm" id="btnStartMistakeDrill">
+                      <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
+                      <span>Mulai Drill Kesalahan</span>
+                    </button>
+                  </div>
+                </div>
+
+                <div class="mistakes-workspace" id="mistakesContainer"></div>
+              </section>
+
+              <!-- VIEW 5: PETA KISI-KISI (MODE PERSIAPAN UJIAN) -->
+              <section class="workspace-view" id="view-exam-map" data-view-panel="exam-map" aria-label="Peta Kisi-Kisi Ujian" hidden>
+                <div class="reading-canvas font-serif" id="examMapContainer"></div>
+              </section>
+
+              <!-- VIEW 6: SUMBER & CELAH (MODE PERSIAPAN UJIAN) -->
+              <section class="workspace-view" id="view-exam-sources" data-view-panel="exam-sources" aria-label="Sumber Materi dan Matriks Celah Kisi-Kisi" hidden>
+                <div class="exam-sources-workspace" id="examSourcesContainer"></div>
+              </section>
+            </main>
+          </div>
+
+          <!-- CHILD 2: DRAGGABLE GLASS SPLIT RESIZER -->
+          <div
+            class="stage-split-resizer"
+            id="stageSplitResizer"
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Geser untuk mengatur rasio lebar pratinjau PDF"
+            aria-valuemin="35"
+            aria-valuemax="68"
+            aria-valuenow="50"
+            tabindex="0"
+          >
+            <span class="split-resizer-pill" aria-hidden="true"></span>
+          </div>
+
+          <!-- CHILD 3: RIGHT PREVIEW PANE (SMOKED APPLE LIQUID GLASS PDF VIEWER) -->
+          <aside class="stage-pane-preview" id="stagePanePreview" aria-label="Pratinjau Dokumen PDF" aria-hidden="true">
+            <div class="pdf-viewer-shell" id="pdfViewerShell">
+              <div class="sheet-handle-bar mobile-only-flex pdf-sheet-handle-bar" aria-hidden="true">
+                <span class="sheet-handle"></span>
+              </div>
+
+              <header class="pdf-viewer-toolbar">
+                <div class="pdf-toolbar-top">
+                  <div class="pdf-toolbar-title-wrap">
+                    <span class="material-symbols-rounded pdf-toolbar-icon" id="pdfToolbarIcon" aria-hidden="true">picture_as_pdf</span>
+                    <span class="pdf-toolbar-title" id="pdfViewerTitle" title="Pratinjau Dokumen">Pratinjau Dokumen</span>
+                  </div>
+                  <span class="pdf-page-pill" id="pdfViewerPagePill">Hal. 1 / 1</span>
+                  <button
+                    type="button"
+                    class="icon-btn pdf-close-btn"
+                    id="btnCloseSplitPreview"
+                    aria-label="Tutup Pratinjau PDF"
+                    title="Tutup Pratinjau (Esc)"
+                  >
+                    <span class="material-symbols-rounded" aria-hidden="true">close</span>
                   </button>
-                  <span class="mono-counter" id="pdfPageIndicator">1 / 1</span>
-                  <button type="button" class="icon-btn icon-btn-sm" id="btnPdfNext" aria-label="Halaman berikutnya">
-                    <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
-                  </button>
                 </div>
-                <button type="button" class="icon-btn icon-btn-sm" id="btnCloseDocPreview" aria-label="Tutup pratinjau dokumen">
-                  <span class="material-symbols-rounded" aria-hidden="true">close</span>
-                </button>
-              </div>
-              <div class="doc-preview-body" id="docPreviewBody"></div>
-            </div>
 
-            <!-- PINNED NOTE CARD SLOT (PER DOKUMEN) -->
-            <div class="pinned-note-slot" id="summaryPinnedNoteSlot" hidden></div>
+                <div class="pdf-toolbar-controls" id="pdfViewerControls">
+                  <div class="pdf-nav-group" id="pdfNavGroup">
+                    <button type="button" class="icon-btn icon-btn-sm pdf-ctrl-btn" id="btnPdfSplitPrev" aria-label="Halaman sebelumnya" title="Halaman sebelumnya">
+                      <span class="material-symbols-rounded" aria-hidden="true">chevron_left</span>
+                    </button>
+                    <label for="pdfPageJumpInput" class="sr-only">Lompat ke nomor halaman</label>
+                    <input
+                      type="number"
+                      id="pdfPageJumpInput"
+                      class="pdf-page-input"
+                      min="1"
+                      max="1"
+                      value="1"
+                      inputmode="numeric"
+                      aria-label="Nomor halaman PDF"
+                    >
+                    <span class="pdf-page-total" id="pdfPageTotalLabel">/ 1</span>
+                    <button type="button" class="icon-btn icon-btn-sm pdf-ctrl-btn" id="btnPdfSplitNext" aria-label="Halaman berikutnya" title="Halaman berikutnya">
+                      <span class="material-symbols-rounded" aria-hidden="true">chevron_right</span>
+                    </button>
+                  </div>
 
-            <div class="reading-canvas font-serif" id="summaryContainer"></div>
-          </section>
-
-          <!-- VIEW 2: QUIZ & EXAM SIMULATION -->
-          <section class="workspace-view" id="view-quiz" data-view-panel="quiz" aria-label="Latihan Soal dan Simulasi Ujian" hidden>
-            <div class="view-subheader" id="quizModeHeader">
-              <div class="segmented-control segmented-two liquid-glass" id="quizSubmodeToggle" role="tablist" aria-label="Pilih mode latihan atau simulasi ujian">
-                <div class="segmented-indicator" id="quizSubmodeIndicator" aria-hidden="true"></div>
-                <button type="button" class="segmented-btn is-active" role="tab" aria-selected="true" data-quiz-submode="practice">
-                  <span class="material-symbols-rounded" aria-hidden="true">edit_note</span>
-                  <span>Latihan Mandiri</span>
-                </button>
-                <button type="button" class="segmented-btn" role="tab" aria-selected="false" data-quiz-submode="exam">
-                  <span class="material-symbols-rounded" aria-hidden="true">timer</span>
-                  <span>Simulasi Ujian</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="quiz-workspace" id="quizContainer"></div>
-          </section>
-
-          <!-- VIEW 3: SPACED REPETITION FLASHCARDS -->
-          <section class="workspace-view" id="view-flashcards" data-view-panel="flashcards" aria-label="Spaced Repetition Flashcards" hidden>
-            <div class="view-subheader wrap-subheader" id="flashcardsHeader">
-              <div class="subheader-info">
-                <h2 class="section-title">Spaced Repetition Flashcards</h2>
-                <p class="section-meta" id="fcDueStat">0 kartu jatuh tempo hari ini</p>
-              </div>
-              <div class="toolbar-group">
-                <button type="button" class="btn btn-glass-subtle btn-pill btn-sm" id="btnAddManualFlashcard">
-                  <span class="material-symbols-rounded" aria-hidden="true">add</span>
-                  <span>Tambah Kartu</span>
-                </button>
-                <button type="button" class="btn btn-primary btn-pill btn-sm" id="btnExtractFlashcards">
-                  <span class="material-symbols-rounded" aria-hidden="true">style</span>
-                  <span>Ekstrak Flashcards</span>
-                </button>
-              </div>
-            </div>
-
-            <div class="flashcards-workspace" id="flashcardsContainer"></div>
-          </section>
-
-          <!-- VIEW 4: MISTAKE VAULT -->
-          <section class="workspace-view" id="view-mistakes" data-view-panel="mistakes" aria-label="Bank Kesalahan" hidden>
-            <div class="view-subheader wrap-subheader" id="mistakesHeader">
-              <div class="subheader-info">
-                <h2 class="section-title">Bank Kesalahan</h2>
-                <p class="section-meta" id="mistakesStat">0 soal tersimpan</p>
-              </div>
-              <div class="toolbar-group filter-bar">
-                <div class="select-wrap">
-                  <label for="mistakeSubjectFilter" class="sr-only">Filter berdasarkan mata pelajaran</label>
-                  <select id="mistakeSubjectFilter" class="input-field select-compact">
-                    <option value="all">Semua Mata Pelajaran</option>
-                  </select>
+                  <div class="pdf-zoom-group" id="pdfZoomGroup">
+                    <button type="button" class="icon-btn icon-btn-sm pdf-ctrl-btn" id="btnPdfZoomOut" aria-label="Perkecil pratinjau" title="Perkecil">
+                      <span class="material-symbols-rounded" aria-hidden="true">remove</span>
+                    </button>
+                    <button type="button" class="pdf-zoom-btn" id="btnPdfZoomFit" aria-label="Sesuaikan lebar" title="Klik untuk Fit lebar">Fit</button>
+                    <button type="button" class="icon-btn icon-btn-sm pdf-ctrl-btn" id="btnPdfZoomIn" aria-label="Perbesar pratinjau" title="Perbesar">
+                      <span class="material-symbols-rounded" aria-hidden="true">add</span>
+                    </button>
+                  </div>
                 </div>
-                <div class="select-wrap" id="mistakeExamPackFilterWrap" hidden>
-                  <label for="mistakeExamPackFilter" class="sr-only">Filter berdasarkan paket ujian</label>
-                  <select id="mistakeExamPackFilter" class="input-field select-compact">
-                    <option value="all">Semua Paket Ujian</option>
-                  </select>
+              </header>
+
+              <!-- FALLBACK / CROSS-DEVICE INFO BAR -->
+              <div class="pdf-viewer-banner" id="pdfViewerBanner" hidden>
+                <div class="pdf-banner-copy">
+                  <span class="material-symbols-rounded" aria-hidden="true">info</span>
+                  <span id="pdfViewerBannerText">Menampilkan pratinjau teks terstruktur.</span>
                 </div>
-                <div class="select-wrap">
-                  <label for="mistakeStatusFilter" class="sr-only">Filter berdasarkan status penguasaan</label>
-                  <select id="mistakeStatusFilter" class="input-field select-compact">
-                    <option value="unmastered">Belum Tuntas</option>
-                    <option value="mastered">Sudah Dikuasai</option>
-                    <option value="all">Semua Status</option>
-                  </select>
-                </div>
-                <button type="button" class="btn btn-primary btn-pill btn-sm" id="btnStartMistakeDrill">
-                  <span class="material-symbols-rounded" aria-hidden="true">play_arrow</span>
-                  <span>Mulai Drill Kesalahan</span>
+                <input type="file" id="pdfRelinkFileInput" accept=".pdf,.png,.jpg,.jpeg,.webp" hidden>
+                <button type="button" class="btn btn-glass-accent btn-pill btn-sm" id="btnPdfRelinkLocal" hidden>
+                  <span class="material-symbols-rounded" aria-hidden="true">folder_open</span>
+                  <span>Muat File PDF Lokal</span>
                 </button>
               </div>
+
+              <!-- CONTINUOUS SCROLL VIEWPORT -->
+              <div class="pdf-viewer-viewport" id="pdfViewerViewport" tabindex="0"></div>
             </div>
-
-            <div class="mistakes-workspace" id="mistakesContainer"></div>
-          </section>
-
-          <!-- VIEW 5: PETA KISI-KISI (MODE PERSIAPAN UJIAN) -->
-          <section class="workspace-view" id="view-exam-map" data-view-panel="exam-map" aria-label="Peta Kisi-Kisi Ujian" hidden>
-            <div class="reading-canvas font-serif" id="examMapContainer"></div>
-          </section>
-
-          <!-- VIEW 6: SUMBER & CELAH (MODE PERSIAPAN UJIAN) -->
-          <section class="workspace-view" id="view-exam-sources" data-view-panel="exam-sources" aria-label="Sumber Materi dan Matriks Celah Kisi-Kisi" hidden>
-            <div class="exam-sources-workspace" id="examSourcesContainer"></div>
-          </section>
-        </main>
+          </aside>
+        </div>
       </div>
 
       <!-- RIGHT FLOATING GLASS TUTOR PANEL -->
@@ -844,7 +943,7 @@
           <div class="form-field">
             <label for="apiKeyInput" class="field-label">Gemini API Key Pribadi (Opsional)</label>
             <div class="input-with-action">
-              <input type="password" id="apiKeyInput" class="input-field" placeholder="AIza... (Kosongkan untuk otomatis pakai kuota kelas)" autocomplete="off">
+              <input type="password" id="apiKeyInput" class="input-field" placeholder="AQ... atau AIza... (Kosongkan untuk kuota kelas)" autocomplete="off">
               <button type="button" class="icon-btn" id="btnToggleApiKeyVis" aria-label="Tampilkan atau sembunyikan Gemini API Key">
                 <span class="material-symbols-rounded" aria-hidden="true">visibility</span>
               </button>
@@ -855,17 +954,17 @@
             <div class="form-field">
               <label for="modelSelect" class="field-label">Model Utama Gemini</label>
               <select id="modelSelect" class="input-field">
-                <option value="gemini-3.8-flash">gemini-3.8-flash (Rekomendasi)</option>
-                <option value="gemini-3.0-flash">gemini-3.0-flash</option>
-                <option value="gemini-2.5-flash">gemini-2.5-flash</option>
+                <option value="gemini-3.6-flash">gemini-3.6-flash (Rekomendasi)</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-3.8-flash">gemini-3.8-flash</option>
               </select>
             </div>
             <div class="form-field">
               <label for="fallbackModelSelect" class="field-label">Model Cadangan Gemini</label>
               <select id="fallbackModelSelect" class="input-field">
-                <option value="gemini-3.0-flash">gemini-3.0-flash</option>
+                <option value="gemini-3.5-flash-lite">gemini-3.5-flash-lite</option>
+                <option value="gemini-3.6-flash">gemini-3.6-flash</option>
                 <option value="gemini-3.8-flash">gemini-3.8-flash</option>
-                <option value="gemini-2.5-flash-lite">gemini-2.5-flash-lite</option>
               </select>
             </div>
           </div>
