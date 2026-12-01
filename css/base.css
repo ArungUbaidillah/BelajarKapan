@@ -1,78 +1,109 @@
 /* ==========================================================================
-   BELAJAR KAPAN: GLOBAL RESET, APPLE TYPOGRAPHY & ACCESSIBILITY BASE
-   Fixes default browser button chrome & scopes Newsreader strictly to
-   long-form reading content only.
+   BELAJAR KAPAN: BASE STYLES & GLOBAL TYPOGRAPHY / BUTTON RESET
+   - Prevents browser default Times New Roman & plain white buttons
+   - Transparent wrapper friendliness so 5-Orb Aurora shines through cleanly
+   - Accessible focus indicators, Material Symbols defaults & slim scrollbars
    ========================================================================== */
 
 *,
 *::before,
 *::after {
   box-sizing: border-box;
-  margin: 0;
-  padding: 0;
 }
 
-html,
-body {
+html {
   height: 100%;
-  width: 100%;
-  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Plus Jakarta Sans', system-ui, sans-serif;
   font-size: 16px;
-  line-height: 1.5;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  background-color: var(--bg-base);
+}
+
+body {
+  margin: 0;
+  min-height: 100%;
+  min-height: 100dvh;
+  background-color: var(--bg-base);
   color: var(--text-primary);
-  background: var(--bg-base);
+  font-family: var(--font-sans);
+  font-size: 0.9375rem;
+  font-weight: 400;
+  line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
-  overflow: hidden;
+  overflow-x: hidden;
+  transition: background-color 280ms ease, color 220ms ease;
 }
 
+/* Global Interactive Element Reset (Anti-Times New Roman & Anti-White Button) */
 button,
 input,
-textarea,
-select {
-  font: inherit;
+select,
+textarea {
+  font-family: var(--font-sans);
+  font-size: inherit;
+  line-height: inherit;
   color: inherit;
-  letter-spacing: inherit;
+  margin: 0;
 }
 
 button {
-  background: transparent;
-  border: none;
-  padding: 0;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
   appearance: none;
   -webkit-appearance: none;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+select option {
+  background-color: var(--bg-elevated);
+  color: var(--text-primary);
 }
 
 a {
-  color: inherit;
+  color: var(--accent-cyan);
   text-decoration: none;
 }
 
-ul,
-ol {
-  list-style: none;
+a:hover {
+  text-decoration: underline;
+}
+
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  margin: 0;
+  font-family: var(--font-sans);
+  color: var(--text-primary);
+  letter-spacing: -0.02em;
+}
+
+p {
+  margin: 0;
 }
 
 img,
 svg,
-canvas {
-  display: block;
+canvas,
+video {
   max-width: 100%;
+  display: block;
 }
 
 [hidden] {
   display: none !important;
 }
 
-/* Strictly Scoped Academic Serif for Long-Form Reading Only */
-.reading-serif {
-  font-family: var(--font-serif);
-}
-
-/* Material Symbols Rounded Defaults */
+/* Material Symbols Rounded Default Configuration */
 .material-symbols-rounded {
   font-family: 'Material Symbols Rounded';
   font-weight: 400;
@@ -87,21 +118,19 @@ canvas {
   white-space: nowrap;
   word-wrap: normal;
   direction: ltr;
-  user-select: none;
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
   flex-shrink: 0;
+  user-select: none;
+  -webkit-user-select: none;
+  font-variation-settings: 'FILL' 0, 'wght' 450, 'GRAD' 0, 'opsz' 24;
+  -webkit-font-feature-settings: 'liga';
+  font-feature-settings: 'liga';
+  -webkit-font-smoothing: antialiased;
 }
 
-/* Keyboard Focus Ring (WCAG AA+) */
+/* Focus & Accessibility */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--border-focus);
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px var(--focus-ring);
-}
-
-::selection {
-  background: var(--accent-soft-strong);
-  color: var(--text-primary);
 }
 
 .sr-only {
@@ -120,39 +149,63 @@ canvas {
   position: fixed;
   top: -100px;
   left: 16px;
-  z-index: 300;
+  z-index: 2000;
   padding: 10px 16px;
   border-radius: var(--radius-pill);
-  background: var(--btn-primary-bg);
-  color: var(--btn-primary-text);
-  font-weight: 700;
-  font-size: 0.86rem;
-  transition: top var(--dur-fast) var(--ease-apple);
+  background: var(--accent-primary);
+  color: var(--text-on-accent);
+  font-weight: 600;
+  font-size: 0.85rem;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.35);
+  transition: top var(--dur-fast) ease;
 }
 
 .skip-link:focus {
-  top: 14px;
+  top: 16px;
+  text-decoration: none;
 }
 
+/* Selection Highlight */
+::selection {
+  background: rgba(56, 189, 248, 0.28);
+  color: var(--text-strong);
+}
+
+/* Slim Smoked Glass Scrollbars */
 * {
   scrollbar-width: thin;
   scrollbar-color: var(--scrollbar-thumb) transparent;
 }
 
-*::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
+::-webkit-scrollbar {
+  width: 7px;
+  height: 7px;
 }
 
-*::-webkit-scrollbar-track {
+::-webkit-scrollbar-track {
   background: transparent;
 }
 
-*::-webkit-scrollbar-thumb {
+::-webkit-scrollbar-thumb {
   background: var(--scrollbar-thumb);
   border-radius: var(--radius-pill);
+  border: 1.5px solid transparent;
+  background-clip: content-box;
 }
 
-*::-webkit-scrollbar-thumb:hover {
+::-webkit-scrollbar-thumb:hover {
   background: var(--scrollbar-thumb-hover);
+  background-clip: content-box;
+}
+
+/* Motion Safety */
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
 }
