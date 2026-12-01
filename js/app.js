@@ -1,7 +1,12 @@
 /* ==========================================================================
-   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR (FULL GEMINI SELF-HEALING)
+   BELAJAR KAPAN: MAIN APPLICATION ORCHESTRATOR
+   - Clean Fluid Study Hub Hero (tanpa subjudul, heading scramble besar adaptif)
+   - Interactive Clickable Citations (Mode Belajar, Peta Kisi-Kisi, & Tutor AI)
+   - Ultra-Smooth Split-View PDF Viewer + Smart Space Ergonomics (< 1520px)
+   - Full Gemini Self-Healing AI Agent + Firebase Auth + Cloud Firestore
    ========================================================================== */
 
+import * as dbModule from './db.js';
 import {
   initDB,
   setActiveUser,
@@ -24,7 +29,6 @@ import { createAuthGateController, signOutUser } from './auth.js';
 import {
   parseUploadedFile,
   compressImageBlobToJpeg,
-  openPdfDocumentWithCMap,
   formatFileSize
 } from './file-parser.js';
 import {
@@ -32,6 +36,7 @@ import {
   normalizeForMatch,
   slugifyTopicId,
   createRichFragmentHtml,
+  renderCitationBadgesHtml,
   enhanceRenderedContainer
 } from './renderer.js';
 import {
@@ -46,6 +51,7 @@ import {
   DEFAULT_PRIMARY_MODEL,
   DEFAULT_FALLBACK_MODEL
 } from './ai-agent.js';
+import { createPdfViewerController } from './pdf-viewer.js';
 import { createQuizExamController } from './quiz-exam.js';
 import { createFlashcardsController } from './flashcards.js';
 import { createExamPrepController } from './exam-prep.js';
@@ -77,6 +83,8 @@ const HERO_SCRAMBLE_PHRASES = [
   'Belajar apa hari ini?'
 ];
 
+const SMART_COLLAPSE_BREAKPOINT = 1520;
+
 const state = {
   uid: null,
   username: '',
@@ -96,13 +104,13 @@ const state = {
   quotedHighlight: '',
   pendingChatImage: null,
   pendingUploadFile: null,
-  pdfDoc: null,
-  pdfPageNum: 1,
   docPinnedNoteOpen: false,
   docPinnedNoteTimer: null,
+  wasTutorOpenBeforeSplit: false,
   isChatBusy: false
 };
 
+let pdfViewer = null;
 let quizController = null;
 let flashcardsController = null;
 let examPrepController = null;
@@ -143,11 +151,6 @@ const docSearchInput = document.getElementById('docSearchInput');
 const summaryToolbar = document.getElementById('summaryToolbar');
 const summaryPinnedNoteSlot = document.getElementById('summaryPinnedNoteSlot');
 const summaryContainer = document.getElementById('summaryContainer');
-const docPreviewPanel = document.getElementById('docPreviewPanel');
-const docPreviewTitle = document.getElementById('docPreviewTitle');
-const docPreviewBody = document.getElementById('docPreviewBody');
-const pdfControls = document.getElementById('pdfControls');
-const pdfPageIndicator = document.getElementById('pdfPageIndicator');
 
 const chatDocContext = document.getElementById('chatDocContext');
 const chatModeToggle = document.getElementById('chatModeToggle');
@@ -167,8 +170,19 @@ const chatImageFileName = document.getElementById('chatImageFileName');
 const highlightPopover = document.getElementById('highlightPopover');
 
 /* ==========================================================================
-   HELPERS & ACCOUNT UI SYNC
+   HELPERS, LOCAL BLOB PERSISTENCE & ACCOUNT UI SYNC
    ========================================================================== */
+async function persistLocalBlobSafe(key, blob) {
+  if (!key || !(blob instanceof Blob)) return;
+  if (typeof dbModule.saveLocalBlob === 'function') {
+    try {
+      await dbModule.saveLocalBlob(key, blob);
+    } catch {
+      // Fallback ditangani putItem
+    }
+  }
+}
+
 function getActiveDoc() {
   if (!state.activeDocId) return null;
   return state.documents.find((d) => d.id === state.activeDocId) || null;
@@ -196,6 +210,44 @@ function closeAllDrawers() {
   chatPanel?.classList.remove('is-open');
   if (sidebarBackdrop) sidebarBackdrop.hidden = true;
   if (chatBackdrop) chatBackdrop.hidden = true;
+}
+
+function setDesktopTutorCollapsed(collapsed) {
+  if (!appShell) return;
+  appShell.classList.toggle('chat-collapsed', Boolean(collapsed));
+  const btn = document.getElementById('btnToggleChatDesktop');
+  if (btn) {
+    btn.classList.toggle('is-active', !collapsed);
+    btn.setAttribute('aria-expanded', String(!collapsed));
+  }
+}
+
+function handleSplitPreviewStateChange(isOpen) {
+  const previewBtn = document.getElementById('btnToggleDocPreview');
+  if (previewBtn) {
+    previewBtn.setAttribute('aria-expanded', String(isOpen));
+    previewBtn.classList.toggle('btn-glass-accent', isOpen);
+    previewBtn.classList.toggle('btn-glass-subtle', !isOpen);
+  }
+
+  // Smart Space Ergonomics: otomatis ciutkan panel Tutor AI di layar laptop < 1520px
+  if (!isMobileViewport()) {
+    if (isOpen) {
+      if (window.innerWidth < SMART_COLLAPSE_BREAKPOINT) {
+        const isTutorCurrentlyOpen = !appShell?.classList.contains('chat-collapsed');
+        if (isTutorCurrentlyOpen) {
+          state.wasTutorOpenBeforeSplit = true;
+          setDesktopTutorCollapsed(true);
+        }
+      }
+    } else if (state.wasTutorOpenBeforeSplit) {
+      state.wasTutorOpenBeforeSplit = false;
+      setDesktopTutorCollapsed(false);
+    }
+  } else if (isOpen) {
+    // Pada HP, pastikan drawer sidebar/chat tidak menumpuk di bawah Slide-Up PDF Sheet
+    closeAllDrawers();
+  }
 }
 
 function updateUserAccountPill() {
@@ -227,6 +279,8 @@ function updateSyncStatusUI(status) {
 function resetInMemoryWorkspaceState() {
   window.clearTimeout(state.docPinnedNoteTimer);
   stopHeroScramble();
+  pdfViewer?.closeSplitPreview();
+
   state.uid = null;
   state.username = '';
   state.appMode = 'study';
@@ -244,15 +298,13 @@ function resetInMemoryWorkspaceState() {
   state.quotedHighlight = '';
   state.pendingChatImage = null;
   state.pendingUploadFile = null;
-  state.pdfDoc = null;
-  state.pdfPageNum = 1;
   state.docPinnedNoteOpen = false;
+  state.wasTutorOpenBeforeSplit = false;
   state.isChatBusy = false;
 
   if (docSearchInput) docSearchInput.value = '';
   setHighlightQuote('');
   clearPendingChatImage();
-  toggleDocumentPreview(true);
   closeAllDrawers();
   quizController?.resetSession();
   examPrepController?.resetState();
@@ -284,7 +336,7 @@ async function goToHome() {
 
   state.activeDocId = null;
   state.docPinnedNoteOpen = false;
-  toggleDocumentPreview(true);
+  pdfViewer?.closeSplitPreview();
 
   state.appMode = 'study';
   document.documentElement.setAttribute('data-app-mode', 'study');
@@ -390,6 +442,10 @@ function setAppMode(nextMode, targetView = null) {
   }
 
   const normalized = nextMode === 'exam-prep' ? 'exam-prep' : 'study';
+  if (normalized !== state.appMode) {
+    pdfViewer?.closeSplitPreview();
+  }
+
   state.appMode = normalized;
   document.documentElement.setAttribute('data-app-mode', normalized);
 
@@ -565,7 +621,7 @@ function renderSidebarStudy() {
 }
 
 /* ==========================================================================
-   SUMMARY VIEW (CLEAN STUDY HUB HOME + PINNED NOTE + CLOSE x + TOPIC CHIPS)
+   SUMMARY VIEW (CLEAN FLUID STUDY HUB HOME + INTERACTIVE CITATIONS)
    ========================================================================== */
 function renderDocPinnedNote(doc) {
   if (!summaryPinnedNoteSlot) return;
@@ -636,7 +692,6 @@ function renderStudyHubEmptyState() {
     <section class="study-hub">
       <div class="hub-header">
         <h2 class="hub-display-title" id="hubHeroTitle">${escapeHtml(HERO_SCRAMBLE_PHRASES[0])}</h2>
-        <p class="hub-subtitle">Unggah PDF, slide kuliah, atau foto catatan untuk rangkuman bersitasi, latihan soal, dan persiapan ujian berbasis kisi-kisi.</p>
       </div>
 
       <div class="hub-dropzone glass-spotlight" id="hubDropzone" tabindex="0" role="button" aria-label="Seret atau klik untuk mengunggah dokumen belajar">
@@ -644,7 +699,7 @@ function renderStudyHubEmptyState() {
           <span class="material-symbols-rounded">cloud_upload</span>
         </span>
         <p class="hub-dropzone-title">Seret berkas materi ke sini atau klik untuk mengunggah</p>
-        <p class="hub-dropzone-hint">Rangkuman bersitasi, rumus KaTeX + mhchem, latihan soal, dan flashcards otomatis disiapkan.</p>
+        <p class="hub-dropzone-hint">Rangkuman bersitasi interaktif, rumus KaTeX + mhchem, latihan soal, dan flashcards otomatis disiapkan.</p>
         <div class="hub-format-chips">
           <span class="hub-format-chip">PDF</span>
           <span class="hub-format-chip">DOCX</span>
@@ -669,7 +724,6 @@ function renderSummaryView() {
 
   if (!doc) {
     if (summaryToolbar) summaryToolbar.hidden = true;
-    if (docPreviewPanel) docPreviewPanel.hidden = true;
     renderDocPinnedNote(null);
     renderStudyHubEmptyState();
     return;
@@ -742,7 +796,7 @@ function renderSummaryView() {
                 <article class="tonal-subcard" id="${escapeHtml(cid)}" data-concept-card="true" data-concept-title="${escapeHtml(c.title)}">
                   <div class="question-top-meta" style="margin-bottom: 6px;">
                     <h3 style="font-size: 0.98rem; font-weight: 700;">${escapeHtml(c.title)}</h3>
-                    ${c.citation ? `<span class="citation-badge">${escapeHtml(c.citation.replace(/^\[|\]$/g, ''))}</span>` : ''}
+                    ${c.citation ? renderCitationBadgesHtml(c.citation) : ''}
                   </div>
                   <div class="summary-prose rendered-md">${createRichFragmentHtml(c.explanation)}</div>
                 </article>
@@ -768,7 +822,7 @@ function renderSummaryView() {
               <article class="formula-card">
                 <div class="question-top-meta" style="margin-bottom: 0;">
                   <span class="formula-card-title">${escapeHtml(f.name)}</span>
-                  ${f.citation ? `<span class="citation-badge">${escapeHtml(f.citation.replace(/^\[|\]$/g, ''))}</span>` : ''}
+                  ${f.citation ? renderCitationBadgesHtml(f.citation) : ''}
                 </div>
                 <div class="rendered-md">${createRichFragmentHtml(f.expression)}</div>
                 ${f.notes ? `<div class="section-meta rendered-md">${createRichFragmentHtml(f.notes)}</div>` : ''}
@@ -795,7 +849,7 @@ function renderSummaryView() {
               <article class="pitfall-item">
                 <div class="question-top-meta" style="margin-bottom: 6px;">
                   <strong style="font-size: 0.88rem; color: var(--warning);">Jebakan Umum</strong>
-                  ${p.citation ? `<span class="citation-badge">${escapeHtml(p.citation.replace(/^\[|\]$/g, ''))}</span>` : ''}
+                  ${p.citation ? renderCitationBadgesHtml(p.citation) : ''}
                 </div>
                 <div class="summary-prose rendered-md" style="margin-bottom: 6px;">${createRichFragmentHtml(p.mistake)}</div>
                 <div class="summary-prose rendered-md"><strong>Koreksi:</strong> ${createRichFragmentHtml(p.correction)}</div>
@@ -892,75 +946,6 @@ async function processDocumentSummary(doc) {
     }
     showToast(doc.summaryError, 'error');
   }
-}
-
-/* ==========================================================================
-   DOCUMENT PREVIEW
-   ========================================================================== */
-async function renderPdfPage(pageNum) {
-  if (!state.pdfDoc || !docPreviewBody) return;
-  const page = await state.pdfDoc.getPage(pageNum);
-  const viewport = page.getViewport({ scale: 1.25 });
-  const canvas = document.createElement('canvas');
-  canvas.width = viewport.width;
-  canvas.height = viewport.height;
-  await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise;
-  docPreviewBody.innerHTML = '';
-  docPreviewBody.appendChild(canvas);
-  if (pdfPageIndicator) pdfPageIndicator.textContent = `${pageNum} / ${state.pdfDoc.numPages}`;
-}
-
-async function toggleDocumentPreview(forceClose = false) {
-  if (!docPreviewPanel) return;
-  const btn = document.getElementById('btnToggleDocPreview');
-
-  if (forceClose || !docPreviewPanel.hidden) {
-    docPreviewPanel.hidden = true;
-    btn?.setAttribute('aria-expanded', 'false');
-    return;
-  }
-
-  const doc = getActiveDoc();
-  if (!doc) return;
-
-  docPreviewPanel.hidden = false;
-  btn?.setAttribute('aria-expanded', 'true');
-  if (docPreviewTitle) docPreviewTitle.textContent = doc.fileName || doc.title;
-  if (pdfControls) pdfControls.hidden = true;
-
-  if (!(doc.fileBlob instanceof Blob) && (doc.fileType === 'pdf' || doc.fileType === 'image')) {
-    const localBlob = await getLocalBlob(`documents:${doc.id}`);
-    if (localBlob instanceof Blob) doc.fileBlob = localBlob;
-  }
-
-  if (doc.fileType === 'image' && doc.fileBlob instanceof Blob) {
-    const url = URL.createObjectURL(doc.fileBlob);
-    docPreviewBody.innerHTML = `<img src="${url}" alt="${escapeHtml(doc.title)}">`;
-    return;
-  }
-
-  if (doc.fileType === 'pdf' && doc.fileBlob instanceof Blob && window.pdfjsLib) {
-    try {
-      const buffer = await doc.fileBlob.arrayBuffer();
-      state.pdfDoc = await openPdfDocumentWithCMap(buffer);
-      state.pdfPageNum = 1;
-      if (pdfControls) pdfControls.hidden = false;
-      await renderPdfPage(1);
-      return;
-    } catch {
-      // Fallback ke pratinjau teks
-    }
-  }
-
-  const missingBinaryNote = (doc.fileType === 'pdf' || doc.fileType === 'image') && !(doc.fileBlob instanceof Blob)
-    ? `<div class="preview-cloud-notice">Berkas asli hanya disimpan di perangkat tempat Anda mengunggah agar sinkronisasi Cloud tetap ringan dan gratis. Berikut catatan teks dokumen Anda yang tersimpan permanen di cloud:</div>`
-    : '';
-
-  const text = (doc.extractedText || 'Pratinjau teks belum tersedia untuk dokumen ini.').slice(0, 18000);
-  docPreviewBody.innerHTML = `
-    ${missingBinaryNote}
-    <pre style="white-space: pre-wrap; width: 100%; font-family: var(--font-sans); font-size: 0.85rem; line-height: 1.6;">${escapeHtml(text)}</pre>
-  `;
 }
 
 /* ==========================================================================
@@ -1081,9 +1066,8 @@ function openChatDrawerIfMobile() {
     chatPanel?.classList.add('is-open');
     if (chatBackdrop) chatBackdrop.hidden = false;
   } else if (appShell?.classList.contains('chat-collapsed')) {
-    appShell.classList.remove('chat-collapsed');
-    document.getElementById('btnToggleChatDesktop')?.classList.add('is-active');
-    document.getElementById('btnToggleChatDesktop')?.setAttribute('aria-expanded', 'true');
+    state.wasTutorOpenBeforeSplit = false;
+    setDesktopTutorCollapsed(false);
   }
 }
 
@@ -1276,7 +1260,7 @@ async function refreshFlashcards() {
 }
 
 /* ==========================================================================
-   UPLOAD MODAL, SETTINGS MODAL (DYNAMIC LIVE MODELS) & LOGOUT FLOW
+   UPLOAD MODAL, SETTINGS MODAL & LOGOUT FLOW
    ========================================================================== */
 function openUploadModalWithFile(file = null) {
   const sel = document.getElementById('uploadSubjectSelect');
@@ -1379,7 +1363,6 @@ async function populateSettingsModal() {
   updateUserAccountPill();
   applyAmbientMotion(appSettings.ambientMotion !== false);
 
-  // Diam-diam segarkan daftar model aktif jika API key pribadi sudah diisi
   if (geminiSettings.apiKey) {
     const live = await fetchAvailableGeminiModels(geminiSettings.apiKey);
     if (live.length > 0) {
@@ -1433,13 +1416,37 @@ function applyReadingFont(font) {
 }
 
 /* ==========================================================================
-   EVENT BINDINGS
+   EVENT BINDINGS (INCLUDING GLOBAL INTERACTIVE CITATION CLICK DELEGATION)
    ========================================================================== */
 function bindGlobalEvents() {
   window.addEventListener('resize', () => {
     syncDynamicNavigationBars();
     syncChatModeUI();
     quizController?.syncSubmodeUI();
+  });
+
+  // GLOBAL CLICK DELEGATION UNTUK SEMUA BADGE SITASI (BELAJAR, KISI-KISI, TUTOR AI)
+  document.addEventListener('click', (event) => {
+    const citeBtn = event.target.closest?.('.citation-badge.is-clickable');
+    if (!citeBtn) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+
+    const fileName = citeBtn.getAttribute('data-cite-file') || '';
+    const pageRaw = citeBtn.getAttribute('data-cite-page') || '1';
+    const pageNum = Number.parseInt(pageRaw, 10) || 1;
+
+    if (isMobileViewport() && chatMessagesEl?.contains(citeBtn)) {
+      closeAllDrawers();
+    }
+
+    pdfViewer?.openSplitPreview({
+      fileName,
+      page: pageNum,
+      mode: state.appMode,
+      triggerEl: citeBtn
+    });
   });
 
   document.getElementById('btnOpenSidebar')?.addEventListener('click', () => {
@@ -1463,10 +1470,10 @@ function bindGlobalEvents() {
   sidebarBackdrop?.addEventListener('click', closeAllDrawers);
   chatBackdrop?.addEventListener('click', closeAllDrawers);
 
-  document.getElementById('btnToggleChatDesktop')?.addEventListener('click', (event) => {
-    const collapsed = appShell?.classList.toggle('chat-collapsed');
-    event.currentTarget.classList.toggle('is-active', !collapsed);
-    event.currentTarget.setAttribute('aria-expanded', String(!collapsed));
+  document.getElementById('btnToggleChatDesktop')?.addEventListener('click', () => {
+    const nextCollapsed = !appShell?.classList.contains('chat-collapsed');
+    state.wasTutorOpenBeforeSplit = false;
+    setDesktopTutorCollapsed(nextCollapsed);
   });
 
   document.getElementById('btnOpenChatMobile')?.addEventListener('click', openChatDrawerIfMobile);
@@ -1474,9 +1481,8 @@ function bindGlobalEvents() {
     if (isMobileViewport()) {
       closeAllDrawers();
     } else {
-      appShell?.classList.add('chat-collapsed');
-      document.getElementById('btnToggleChatDesktop')?.classList.remove('is-active');
-      document.getElementById('btnToggleChatDesktop')?.setAttribute('aria-expanded', 'false');
+      state.wasTutorOpenBeforeSplit = false;
+      setDesktopTutorCollapsed(true);
     }
   });
 
@@ -1545,6 +1551,7 @@ function bindGlobalEvents() {
       if (state.selectedSubjectId === subjId) state.selectedSubjectId = 'all';
       if (state.activeDocId && !state.documents.some((d) => d.id === state.activeDocId && d.subjectId !== subjId)) {
         state.activeDocId = null;
+        pdfViewer?.closeSplitPreview();
       }
       await loadAllData();
       renderSidebarStudy();
@@ -1575,7 +1582,10 @@ function bindGlobalEvents() {
       });
       if (!ok) return;
       await deleteDocumentCascade(docId);
-      if (state.activeDocId === docId) state.activeDocId = null;
+      if (state.activeDocId === docId) {
+        state.activeDocId = null;
+        pdfViewer?.closeSplitPreview();
+      }
       await loadAllData();
       renderSidebarStudy();
       renderSummaryView();
@@ -1587,9 +1597,12 @@ function bindGlobalEvents() {
 
     const selBtn = event.target.closest('[data-select-doc]');
     if (selBtn) {
-      state.activeDocId = selBtn.getAttribute('data-select-doc');
+      const nextDocId = selBtn.getAttribute('data-select-doc');
+      if (nextDocId !== state.activeDocId) {
+        pdfViewer?.closeSplitPreview();
+      }
+      state.activeDocId = nextDocId;
       state.docPinnedNoteOpen = false;
-      toggleDocumentPreview(true);
       renderSidebarStudy();
       if (state.activeView !== 'summary') navigateView('summary');
       else renderSummaryView();
@@ -1606,18 +1619,19 @@ function bindGlobalEvents() {
     event.currentTarget.setAttribute('aria-pressed', String(next === 'sans'));
   });
 
-  document.getElementById('btnToggleDocPreview')?.addEventListener('click', () => toggleDocumentPreview(false));
-  document.getElementById('btnCloseDocPreview')?.addEventListener('click', () => toggleDocumentPreview(true));
-  document.getElementById('btnPdfPrev')?.addEventListener('click', () => {
-    if (state.pdfDoc && state.pdfPageNum > 1) {
-      state.pdfPageNum -= 1;
-      renderPdfPage(state.pdfPageNum);
-    }
-  });
-  document.getElementById('btnPdfNext')?.addEventListener('click', () => {
-    if (state.pdfDoc && state.pdfPageNum < state.pdfDoc.numPages) {
-      state.pdfPageNum += 1;
-      renderPdfPage(state.pdfPageNum);
+  // Unifikasi tombol Pratinjau lama -> langsung buka/tutup Split-View PDF Viewer
+  document.getElementById('btnToggleDocPreview')?.addEventListener('click', () => {
+    const doc = getActiveDoc();
+    if (!doc) return;
+    if (pdfViewer?.isOpen()) {
+      pdfViewer.closeSplitPreview();
+    } else {
+      pdfViewer?.openSplitPreview({
+        sourceId: doc.id,
+        fileName: doc.fileName || doc.title || '',
+        page: 1,
+        mode: 'study'
+      });
     }
   });
 
@@ -1793,8 +1807,9 @@ function bindGlobalEvents() {
         showToast('PDF di atas 14 MB diproses memakai mode ekstraksi teks terstruktur.');
       }
 
+      const docId = generateId('doc');
       const docRecord = {
-        id: generateId('doc'),
+        id: docId,
         subjectId,
         ...parsed,
         pinnedNote: '',
@@ -1805,9 +1820,14 @@ function bindGlobalEvents() {
         createdAt: Date.now()
       };
 
+      if (parsed.fileBlob instanceof Blob) {
+        await persistLocalBlobSafe(`documents:${docId}`, parsed.fileBlob);
+      }
+
       await putItem('documents', docRecord);
       state.documents.push(docRecord);
       state.activeDocId = docRecord.id;
+      pdfViewer?.closeSplitPreview();
       closeModal('uploadModal');
       setPendingUploadFile(null);
 
@@ -1930,6 +1950,7 @@ function bindGlobalEvents() {
       const text = await file.text();
       await importAllData(JSON.parse(text));
       state.activeDocId = null;
+      pdfViewer?.closeSplitPreview();
       await loadAllData();
       renderSidebarStudy();
       examPrepController?.renderSidebar();
@@ -2104,18 +2125,43 @@ function bootstrap() {
 
   onSyncStatusChange(updateSyncStatusUI);
 
+  pdfViewer = createPdfViewerController({
+    getAppMode: () => state.appMode,
+    getActiveDoc,
+    getDocuments: () => state.documents,
+    getActiveExamPack: () => examPrepController?.getActivePack(),
+    getExamSourcesForPack: (packId) => examPrepController?.getSourcesForPack(packId) || [],
+    onSplitStateChange: handleSplitPreviewStateChange,
+    onLocalFileRelinked: async (record, file, blobPrefix) => {
+      if (record?.id && file instanceof Blob) {
+        await persistLocalBlobSafe(`${blobPrefix}:${record.id}`, file);
+      }
+      if (blobPrefix === 'documents' || blobPrefix === 'examSources') {
+        await putItem(blobPrefix, record);
+      } else if (blobPrefix === 'kisi') {
+        const pack = examPrepController?.getActivePack();
+        if (pack && pack.kisiFile) {
+          pack.kisiFile.fileBlob = file;
+          await putItem('examPacks', pack);
+        }
+      }
+    }
+  });
+
   examPrepController = createExamPrepController({
     getExamPacks: () => state.examPacks,
     getExamSources: () => state.examSources,
     getSubjects: () => state.subjects,
     refreshExamData,
     onActivePackChanged: async () => {
+      pdfViewer?.closeSplitPreview();
       syncWorkspaceHeader();
       updateNavBadges();
       await refreshChatContextAndHistory();
       if (isMobileViewport()) closeAllDrawers();
     },
     onNavigateView: (view, opts) => navigateView(view, opts),
+    onOpenPreview: (opts) => pdfViewer?.openSplitPreview(opts),
     onStartIndicatorDrill: async (pack, ind, sources) => {
       navigateView('quiz', { forceSubmode: 'practice' });
       await quizController?.startIndicatorDrill(pack, ind, sources);
