@@ -5,7 +5,8 @@
    - Twin Smoked Glass Cards in Split-View (440ms cubic-bezier(0.22, 1, 0.36, 1))
    - Clean Desktop Top-Left (hides duplicate idle header when sidebar is open)
    - Top-Center Floating Toast Container (never overlaps Tutor AI panel)
-   - Mobile 60fps Optimization (< 900px): Adaptive Blur & Slide-Up PDF Sheet
+   - Surgical Mobile Fix (<= 899px): Full-Height Card, Zero Tutor Leak,
+     Mobile Slide-Up PDF Sheet & 60fps Adaptive Blur
    ========================================================================== */
 
 /* ---- 5-ORB MOVING CORAL & OCEAN-TEAL AURORA (60FPS GPU RADIAL GRADIENTS) ---- */
@@ -877,7 +878,11 @@ body.tab-hidden .ambient-orb {
 }
 
 /* ==========================================================================
-   RESPONSIVE MOBILE & TABLET (< 900px) — 60FPS ADAPTIVE BLUR & SLIDE-UP SHEET
+   SURGICAL MOBILE & TABLET LAYOUT FIX (<= 899px ONLY)
+   - Full-height Smoked Glass main card extending cleanly behind Bottom Dock
+   - Zero Tutor AI leak behind dock (position: fixed + 115% hidden off-screen)
+   - Isolated Mobile Slide-Up PDF Sheet + Top Glass Header Capsule
+   - 60fps Adaptive Blur & Scroll Containment
    ========================================================================== */
 @media (max-width: 899px) {
   .desktop-only {
@@ -893,67 +898,68 @@ body.tab-hidden .ambient-orb {
   }
 
   .app-shell {
-    padding: 8px 10px 0;
-    gap: 8px;
+    height: 100dvh;
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    padding: 10px 12px 0;
+    gap: 10px;
+    overflow: hidden;
+    background: transparent !important;
   }
 
   .spatial-topbar {
+    flex: 0 0 auto;
     grid-template-columns: minmax(0, 1fr) auto;
-    min-height: 48px;
+    min-height: 46px;
+    gap: 10px;
+  }
+
+  .topbar-left {
+    gap: 8px;
+    min-width: 0;
   }
 
   .spatial-body {
-    display: flex;
+    display: flex !important;
     flex-direction: column;
     grid-template-columns: none !important;
+    grid-template-rows: none !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
     gap: 0;
-    padding-bottom: calc(82px + env(safe-area-inset-bottom, 0px));
+    padding: 0;
+    overflow: hidden;
+    background: transparent !important;
   }
 
-  .sidebar {
-    position: fixed;
-    top: 8px;
-    bottom: 8px;
-    left: 8px;
-    width: min(86vw, 320px);
-    z-index: 50;
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
-    transform: translate3d(-110%, 0, 0);
-    opacity: 1 !important;
-    pointer-events: auto !important;
-    transition: transform 340ms var(--ease-apple);
+  .workspace-column.main-stage {
+    display: flex !important;
+    flex-direction: column;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    padding: 0;
+    overflow: hidden;
+    background: transparent !important;
   }
 
-  .sidebar.is-open {
-    transform: translate3d(0, 0, 0);
-  }
-
-  .chat-panel {
-    position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    height: 86dvh;
-    z-index: 52;
-    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
-    backdrop-filter: var(--glass-mobile-blur);
-    -webkit-backdrop-filter: var(--glass-mobile-blur);
-    transform: translate3d(0, 105%, 0);
-    opacity: 1 !important;
-    pointer-events: auto !important;
-    transition: transform 380ms var(--ease-apple);
-  }
-
-  .chat-panel.is-open {
-    transform: translate3d(0, 0, 0);
-  }
-
+  /* Reset total Desktop Split-View Grid di Mobile */
   .stage-split-shell,
   .stage-split-shell.is-split-open {
-    display: flex;
+    display: flex !important;
     flex-direction: column;
     grid-template-columns: none !important;
+    grid-template-rows: none !important;
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    width: 100%;
+    gap: 0;
+    background: transparent !important;
     transition: none;
   }
 
@@ -961,46 +967,143 @@ body.tab-hidden .ambient-orb {
     display: none !important;
   }
 
+  /* Full-Height Scrollable Smoked Apple Liquid Glass Main Card */
   .stage-pane-content {
     flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    max-height: none;
     width: 100%;
-    border-radius: 22px;
-    backdrop-filter: none;
-    -webkit-backdrop-filter: none;
+    overflow-y: auto;
+    overflow-x: hidden;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+    border-radius: 24px 24px 0 0;
+    border-bottom: 0;
+    background: var(--glass-stage-bg);
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    border-top: 1px solid var(--glass-stage-border);
+    border-left: 1px solid var(--glass-stage-border);
+    border-right: 1px solid var(--glass-stage-border);
+    box-shadow: var(--glass-stage-shadow);
+    contain: layout paint;
   }
 
   .workspace-main {
-    padding: 14px 14px 24px;
+    flex: 1 0 auto;
+    min-height: auto;
+    overflow: visible;
+    padding: 16px 14px calc(112px + env(safe-area-inset-bottom, 0px));
+    contain: none;
   }
 
-  /* Split-View becomes iOS Slide-Up Glass Sheet on Mobile */
-  .stage-pane-preview {
-    position: fixed;
-    left: 0;
-    right: 0;
+  /* Mobile Backdrops & Modals Layering */
+  .drawer-backdrop {
+    z-index: 1020;
+  }
+
+  .preview-sheet-backdrop {
+    z-index: 1050;
+  }
+
+  .modal-overlay {
+    z-index: 1100;
+  }
+
+  /* Left Sidebar Drawer (100% Hidden Off-Screen When Closed) */
+  .sidebar {
+    position: fixed !important;
+    top: 8px;
+    bottom: 8px;
+    left: 8px;
+    width: min(86vw, 320px);
+    z-index: 1030;
+    margin: 0;
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    transform: translate3d(-115%, 0, 0) !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+    transition: transform 340ms var(--ease-apple), opacity 220ms ease, visibility 0s linear 340ms;
+  }
+
+  .sidebar.is-open {
+    transform: translate3d(0, 0, 0) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transition: transform 340ms var(--ease-apple), opacity 220ms ease, visibility 0s linear 0s;
+  }
+
+  /* Tutor AI Panel: 100% Out of Flow & Zero Leak Behind Bottom Dock */
+  .chat-panel {
+    position: fixed !important;
+    left: 8px;
+    right: 8px;
     bottom: 0;
+    top: auto;
+    width: auto;
+    height: 85dvh;
+    max-height: calc(100dvh - 64px);
+    margin: 0;
+    z-index: 1040;
+    border-radius: 26px 26px 0 0;
+    backdrop-filter: var(--glass-mobile-blur);
+    -webkit-backdrop-filter: var(--glass-mobile-blur);
+    transform: translate3d(0, 115%, 0) !important;
+    opacity: 0 !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+    transition: transform 380ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 380ms;
+  }
+
+  .chat-panel.is-open {
+    transform: translate3d(0, 0, 0) !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+    transition: transform 380ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 0s;
+  }
+
+  /* Split-View PDF Viewer: Isolated iOS Liquid Glass Slide-Up Sheet */
+  .stage-pane-preview {
+    position: fixed !important;
+    inset: auto 0 0 0;
     height: 90dvh;
-    z-index: 55;
-    border-radius: var(--radius-panel) var(--radius-panel) 0 0;
+    z-index: 1060;
+    border-radius: 26px 26px 0 0;
     overflow: hidden;
-    opacity: 1;
-    pointer-events: none;
     background: var(--surface-sheet-mobile);
     backdrop-filter: var(--glass-mobile-blur);
     -webkit-backdrop-filter: var(--glass-mobile-blur);
     border: 0;
     border-top: 1px solid var(--glass-capsule-border);
     box-shadow: 0 -18px 48px rgba(0, 0, 0, 0.55);
-    transform: translate3d(0, 102%, 0);
-    transition: transform 420ms var(--ease-apple);
+    transform: translate3d(0, 115%, 0);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform 420ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 420ms;
+  }
+
+  .stage-split-shell:not(.is-split-open) .stage-pane-preview {
+    transform: translate3d(0, 115%, 0);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
   }
 
   .stage-split-shell.is-split-open .stage-pane-preview {
     transform: translate3d(0, 0, 0);
+    opacity: 1;
+    visibility: visible;
     pointer-events: auto;
     background: var(--surface-sheet-mobile);
     backdrop-filter: var(--glass-mobile-blur);
     -webkit-backdrop-filter: var(--glass-mobile-blur);
+    transition: transform 420ms var(--ease-apple), opacity 240ms ease, visibility 0s linear 0s;
   }
 
   .pdf-viewer-shell {
@@ -1009,14 +1112,15 @@ body.tab-hidden .ambient-orb {
     transition: none !important;
   }
 
+  /* Floating iOS Liquid Glass Bottom Capsule Dock */
   .mobile-floating-bar {
     position: fixed;
-    left: 10px;
-    right: 10px;
-    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
-    z-index: 35;
+    left: 12px;
+    right: 12px;
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px));
+    z-index: 950;
     align-items: center;
-    gap: 8px;
+    gap: 10px;
   }
 
   .mobile-glass-dock,
@@ -1031,13 +1135,13 @@ body.tab-hidden .ambient-orb {
   }
 
   .toast-container {
-    top: 64px;
+    top: 66px;
     max-width: calc(100vw - 24px);
   }
 }
 
 @media (max-width: 600px) {
   .workspace-main {
-    padding: 12px 12px 22px;
+    padding: 14px 12px calc(112px + env(safe-area-inset-bottom, 0px));
   }
 }
