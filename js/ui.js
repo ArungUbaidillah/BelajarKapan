@@ -1,37 +1,39 @@
 /* ==========================================================================
-   BELAJAR KAPAN: APPLE iOS LIQUID GLASS UI ENGINE
-   - Sliding Convex Glass Lens Indicator (Top Nav, Sidebar Mode, Auth, Chat)
-   - RAF-Throttled Specular Border Spotlight (Desktop Fine Pointer Only)
-   - Cycling 700ms Academic Text Scramble (Height-Locked Anti-Jump)
-   - Visibility Auto-Pause, Exam Mode Dimming & Idle Top-Left Header Guard
-   - Modals, Accessible Confirmation Dialog, Toasts & Reusable State Cards
+   BELAJAR KAPAN: UI UTILITIES, LIQUID GLASS MOTION & FLUID SCRAMBLE HERO
+   - Theme & Ambient 5-Orb Aurora Control
+   - Smooth Fluid Hero Text Scramble (tanpa referensi subjudul lama, aman di
+     Desktop & Mobile, menghormati prefers-reduced-motion)
+   - Sliding Pill Indicator, 60fps Specular Spotlight, Modals, Confirm Dialog,
+     State Cards, Progressive Loading, & Toast Notifications
+   - Nol karakter em dash di seluruh teks antarmuka
    ========================================================================== */
 
-import { escapeHtml } from './renderer.js';
+const SCRAMBLE_CHARSET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz';
+
+let heroScrambleTimerId = null;
+let heroScrambleRafId = null;
+let heroScrambleActive = false;
 
 let confirmResolver = null;
-let lastFocusedElement = null;
-let lifecycleObserversBound = false;
-let heroScrambleIntervalId = null;
-let heroScrambleRafId = 0;
+let lastFocusedBeforeModal = null;
 
-const SPOTLIGHT_SELECTOR = [
-  '.glass-spotlight',
-  '.glass-nav-dock',
-  '.top-actions-capsule',
-  '.sidebar',
-  '.chat-panel',
-  '.auth-glass-card',
-  '.summary-hero',
-  '.summary-section-card',
-  '.tonal-card',
-  '.indicator-card',
-  '.upload-slot-card',
-  '.scan-visualizer-card'
-].join(', ');
+function escapeUiHtml(input) {
+  return String(input ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined' &&
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
 
 /* ==========================================================================
-   THEME & AMBIENT MOTION (EYE COMFORT & 60FPS CONTROL)
+   1. THEME & AMBIENT AURORA MOTION
    ========================================================================== */
 export function applyTheme(theme) {
   const safeTheme = theme === 'light' ? 'light' : 'dark';
@@ -39,305 +41,258 @@ export function applyTheme(theme) {
 
   const metaTheme = document.querySelector('meta[name="theme-color"]');
   if (metaTheme) {
-    metaTheme.setAttribute('content', safeTheme === 'dark' ? '#060D13' : '#DAE6EE');
+    metaTheme.setAttribute('content', safeTheme === 'dark' ? '#060D13' : '#EEF4F7');
   }
 
   const iconName = safeTheme === 'dark' ? 'light_mode' : 'dark_mode';
   const sidebarIcon = document.getElementById('themeIconSidebar');
-  if (sidebarIcon) sidebarIcon.textContent = iconName;
-
   const authIcon = document.getElementById('themeIconAuth');
+  if (sidebarIcon) sidebarIcon.textContent = iconName;
   if (authIcon) authIcon.textContent = iconName;
 }
 
 export function applyAmbientMotion(enabled) {
-  const active = enabled !== false;
-  document.documentElement.setAttribute('data-ambient-motion', active ? 'active' : 'static');
-  document.body.classList.toggle('static-ambient', !active);
+  const isActive = enabled !== false;
+  document.documentElement.setAttribute('data-ambient-motion', isActive ? 'active' : 'paused');
 
-  const toggleBtn = document.getElementById('btnToggleAmbientMotion');
-  if (toggleBtn) {
-    toggleBtn.setAttribute('aria-checked', String(active));
+  const switchBtn = document.getElementById('btnToggleAmbientMotion');
+  if (switchBtn) {
+    switchBtn.setAttribute('aria-checked', String(isActive));
+  }
+
+  const descEl = document.getElementById('ambientMotionDesc');
+  if (descEl) {
+    descEl.textContent = isActive
+      ? 'Aktif: gradasi aurora coral dan ocean teal mengalir halus. Otomatis berhenti saat Simulasi Ujian.'
+      : 'Dijeda: latar aurora tetap statis untuk menghemat baterai dan kenyamanan fokus.';
   }
 }
 
 /* ==========================================================================
-   INTERNAL LIFECYCLE GUARDS (VISIBILITY PAUSE, EXAM DIM, IDLE HEADER GUARD)
+   2. SLIDING INDICATOR & 60FPS SPECULAR SPOTLIGHT
    ========================================================================== */
-function syncIdleWorkspaceBrandPill() {
-  const identityEl = document.getElementById('workspaceIdentity');
-  const titleEl = document.getElementById('workspaceTitle');
-  const subEl = document.getElementById('workspaceSubtitle');
-  if (!identityEl || !titleEl || !subEl) return;
+export function positionSlidingIndicator(containerEl, activeBtn, indicatorEl) {
+  if (!containerEl || !activeBtn || !indicatorEl) return;
 
-  const titleText = (titleEl.textContent || '').trim();
-  const subText = (subEl.textContent || '').trim();
-  const isIdle =
-    (titleText === 'Belajar Kapan' && subText === 'Belum ada dokumen dipilih') ||
-    (titleText === 'Persiapan Ujian' && subText === 'Buat Paket Kisi-Kisi Ujian untuk memulai');
+  window.requestAnimationFrame(() => {
+    if (!activeBtn || activeBtn.hidden) return;
+    const width = activeBtn.offsetWidth;
+    const left = activeBtn.offsetLeft;
+    if (width <= 0) return;
 
-  identityEl.classList.toggle('is-idle-brand', isIdle);
-}
+    const padLeft = parseFloat(window.getComputedStyle(containerEl).paddingLeft) || 4;
+    const offsetX = Math.max(0, left - padLeft);
 
-function initLifecycleGuards() {
-  if (lifecycleObserversBound) return;
-  lifecycleObserversBound = true;
-
-  const syncVisibility = () => {
-    const hidden = Boolean(document.hidden);
-    document.documentElement.setAttribute('data-tab-hidden', hidden ? 'true' : 'false');
-    document.body.classList.toggle('tab-hidden', hidden);
-  };
-  document.addEventListener('visibilitychange', syncVisibility);
-  syncVisibility();
-
-  const htmlObserver = new MutationObserver(() => {
-    const isExam = document.documentElement.getAttribute('data-exam-active') === 'true';
-    document.body.classList.toggle('exam-mode-active', isExam);
-  });
-  htmlObserver.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-exam-active']
-  });
-
-  const titleEl = document.getElementById('workspaceTitle');
-  const subEl = document.getElementById('workspaceSubtitle');
-  if (titleEl && subEl) {
-    const brandObserver = new MutationObserver(syncIdleWorkspaceBrandPill);
-    brandObserver.observe(titleEl, { childList: true, characterData: true, subtree: true });
-    brandObserver.observe(subEl, { childList: true, characterData: true, subtree: true });
-    syncIdleWorkspaceBrandPill();
-  }
-}
-
-/* ==========================================================================
-   SLIDING CONVEX GLASS LENS INDICATOR (APPLE SPRING CURVE)
-   ========================================================================== */
-export function positionSlidingIndicator(containerEl, activeEl, indicatorEl) {
-  if (!containerEl || !activeEl || !indicatorEl) return;
-
-  const measure = () => {
-    const containerRect = containerEl.getBoundingClientRect();
-    const targetRect = activeEl.getBoundingClientRect();
-    if (!targetRect.width || !containerRect.width) {
-      indicatorEl.style.opacity = '0';
-      return;
-    }
-
-    const offsetLeft = targetRect.left - containerRect.left;
+    indicatorEl.style.width = `${width}px`;
+    indicatorEl.style.transform = `translate3d(${offsetX}px, 0, 0)`;
     indicatorEl.style.opacity = '1';
-    indicatorEl.style.width = `${targetRect.width}px`;
-    indicatorEl.style.transform = `translate3d(${offsetLeft}px, 0, 0)`;
-  };
-
-  window.requestAnimationFrame(measure);
-  if (document.fonts && document.fonts.ready) {
-    document.fonts.ready.then(() => window.requestAnimationFrame(measure));
-  }
+  });
 }
 
-/* ==========================================================================
-   SPECULAR BORDER SPOTLIGHT (RAF-THROTTLED, DESKTOP FINE POINTER ONLY)
-   ========================================================================== */
 export function initSpotlightEffects() {
-  initLifecycleGuards();
+  if (typeof window === 'undefined') return;
+  if (window.matchMedia && window.matchMedia('(pointer: coarse)').matches) return;
 
-  const isCoarse = window.matchMedia && window.matchMedia('(pointer: coarse)').matches;
-  const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-  if (isCoarse || reducedMotion) return;
-
-  let activeCard = null;
-  let rafId = 0;
-  let latestEvent = null;
-
-  const applyFrame = () => {
-    rafId = 0;
-    if (!latestEvent) return;
-    const event = latestEvent;
-    latestEvent = null;
-
-    const target = event.target?.closest ? event.target.closest(SPOTLIGHT_SELECTOR) : null;
-    if (activeCard && activeCard !== target) {
-      activeCard.classList.remove('is-spot-active');
-      activeCard = null;
-    }
-    if (!target) return;
-
-    if (!target.classList.contains('glass-spotlight')) {
-      target.classList.add('glass-spotlight');
-    }
-
-    activeCard = target;
-    const rect = target.getBoundingClientRect();
-    target.style.setProperty('--spot-x', `${event.clientX - rect.left}px`);
-    target.style.setProperty('--spot-y', `${event.clientY - rect.top}px`);
-    target.classList.add('is-spot-active');
-  };
+  let rafPending = false;
+  let lastEvent = null;
 
   document.addEventListener(
     'pointermove',
     (event) => {
-      if (event.pointerType === 'touch') return;
-      latestEvent = event;
-      if (!rafId) {
-        rafId = window.requestAnimationFrame(applyFrame);
-      }
+      lastEvent = event;
+      if (rafPending) return;
+      rafPending = true;
+
+      window.requestAnimationFrame(() => {
+        rafPending = false;
+        const ev = lastEvent;
+        if (!ev) return;
+
+        const target = ev.target?.closest?.('.glass-spotlight');
+        if (!target) return;
+
+        const rect = target.getBoundingClientRect();
+        if (!rect.width || !rect.height) return;
+
+        const x = Math.round(ev.clientX - rect.left);
+        const y = Math.round(ev.clientY - rect.top);
+        target.style.setProperty('--spot-x', `${x}px`);
+        target.style.setProperty('--spot-y', `${y}px`);
+      });
     },
     { passive: true }
   );
-
-  document.addEventListener('pointerleave', () => {
-    if (activeCard) {
-      activeCard.classList.remove('is-spot-active');
-      activeCard = null;
-    }
-  });
 }
 
 /* ==========================================================================
-   CYCLING ACADEMIC TEXT SCRAMBLE (700MS, HEIGHT-LOCKED ANTI-JUMP)
+   3. CLEAN FLUID HERO TEXT SCRAMBLE (DESKTOP & MOBILE ANTI-SHIFT)
    ========================================================================== */
 export function stopHeroScramble() {
-  if (heroScrambleIntervalId) {
-    window.clearInterval(heroScrambleIntervalId);
-    heroScrambleIntervalId = null;
+  heroScrambleActive = false;
+  if (heroScrambleTimerId) {
+    window.clearTimeout(heroScrambleTimerId);
+    heroScrambleTimerId = null;
   }
   if (heroScrambleRafId) {
     window.cancelAnimationFrame(heroScrambleRafId);
-    heroScrambleRafId = 0;
+    heroScrambleRafId = null;
   }
 }
 
-export function scrambleHeroText(el, textOrList, repeatIntervalMs = 0) {
+export function scrambleHeroText(element, phrases = [], intervalMs = 6500) {
   stopHeroScramble();
+  if (!element) return;
 
-  const phrases = (Array.isArray(textOrList) ? textOrList : [textOrList])
-    .map((t) => String(t || '').trim())
-    .filter(Boolean);
+  const list = Array.isArray(phrases) && phrases.length
+    ? phrases.map((p) => String(p || '').trim()).filter(Boolean)
+    : ['Mau belajar kapan woi'];
 
-  if (!el || !phrases.length) return;
+  let currentIdx = 0;
+  element.textContent = list[0];
 
-  let maxHeight = 0;
-  phrases.forEach((phrase) => {
-    el.textContent = phrase;
-    maxHeight = Math.max(maxHeight, el.getBoundingClientRect().height);
-  });
-  if (maxHeight > 0) {
-    el.style.minHeight = `${maxHeight}px`;
-  }
-  el.textContent = phrases[0];
+  if (list.length <= 1) return;
 
-  const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  const durationMs = 700;
-  let currentIndex = 0;
+  heroScrambleActive = true;
 
-  const runScrambleTo = (targetText) => {
-    if (!el.isConnected) {
+  const animateTransition = (fromText, toText) => {
+    if (!heroScrambleActive || !document.body.contains(element)) {
       stopHeroScramble();
       return;
     }
 
-    if (document.body.classList.contains('exam-mode-active')) return;
-
-    if (document.body.classList.contains('static-ambient')) {
-      el.textContent = targetText;
+    if (prefersReducedMotion()) {
+      element.textContent = toText;
+      scheduleNext();
       return;
     }
 
-    if (heroScrambleRafId) {
-      window.cancelAnimationFrame(heroScrambleRafId);
+    const maxLen = Math.max(fromText.length, toText.length);
+    const totalFrames = 28;
+    let frame = 0;
+
+    const queue = [];
+    for (let i = 0; i < maxLen; i += 1) {
+      const targetChar = toText[i] || '';
+      const startFrame = Math.floor((i / Math.max(1, maxLen)) * 10);
+      const endFrame = startFrame + 10 + Math.floor(Math.random() * 8);
+      queue.push({
+        from: fromText[i] || '',
+        to: targetChar,
+        start: startFrame,
+        end: Math.min(totalFrames, endFrame),
+        char: ''
+      });
     }
 
-    const fromLength = el.textContent.length || targetText.length;
-    let startTime = null;
+    const step = () => {
+      if (!heroScrambleActive || !document.body.contains(element)) {
+        stopHeroScramble();
+        return;
+      }
 
-    const step = (now) => {
-      if (!el.isConnected) return;
-      if (startTime === null) startTime = now;
-
-      const progress = Math.max(0, Math.min(1, (now - startTime) / durationMs));
-      const currentLength = Math.round(fromLength + (targetText.length - fromLength) * progress);
-      const revealed = Math.floor(progress * targetText.length);
       let output = '';
+      let completeCount = 0;
 
-      for (let i = 0; i < currentLength; i += 1) {
-        if (i < revealed) {
-          output += targetText[i];
-        } else if (targetText[i] === ' ') {
-          output += ' ';
+      for (let i = 0; i < queue.length; i += 1) {
+        const item = queue[i];
+        if (frame >= item.end) {
+          completeCount += 1;
+          output += item.to;
+        } else if (frame >= item.start) {
+          // Pertahankan spasi agar pemecahan baris di layar HP/Desktop tetap stabil tanpa loncatan
+          if (item.to === ' ' || item.from === ' ') {
+            output += ' ';
+          } else {
+            if (!item.char || frame % 2 === 0) {
+              const randIdx = Math.floor(Math.random() * SCRAMBLE_CHARSET.length);
+              item.char = SCRAMBLE_CHARSET[randIdx];
+            }
+            output += item.char;
+          }
         } else {
-          output += chars[Math.floor(Math.random() * chars.length)];
+          output += item.from;
         }
       }
 
-      el.textContent = output;
-      if (progress < 1) {
+      element.textContent = output;
+      frame += 1;
+
+      if (completeCount < queue.length && frame <= totalFrames + 4) {
         heroScrambleRafId = window.requestAnimationFrame(step);
       } else {
-        heroScrambleRafId = 0;
-        el.textContent = targetText;
+        element.textContent = toText;
+        heroScrambleRafId = null;
+        scheduleNext();
       }
     };
 
     heroScrambleRafId = window.requestAnimationFrame(step);
   };
 
-  runScrambleTo(phrases[0]);
-
-  if (repeatIntervalMs > 0) {
-    heroScrambleIntervalId = window.setInterval(() => {
-      if (!el.isConnected) {
+  const scheduleNext = () => {
+    if (!heroScrambleActive) return;
+    heroScrambleTimerId = window.setTimeout(() => {
+      if (!heroScrambleActive || !document.body.contains(element)) {
         stopHeroScramble();
         return;
       }
-      if (document.hidden || document.body.classList.contains('exam-mode-active')) return;
+      const prevText = list[currentIdx];
+      currentIdx = (currentIdx + 1) % list.length;
+      const nextText = list[currentIdx];
+      animateTransition(prevText, nextText);
+    }, Math.max(2500, Number(intervalMs) || 6500));
+  };
 
-      currentIndex = (currentIndex + 1) % phrases.length;
-      runScrambleTo(phrases[currentIndex]);
-    }, repeatIntervalMs);
-  }
+  scheduleNext();
 }
 
 /* ==========================================================================
-   MODALS & ACCESSIBLE CONFIRMATION DIALOG
+   4. ACCESSIBLE MODALS & CONFIRMATION DIALOG
    ========================================================================== */
 export function openModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
-  lastFocusedElement = document.activeElement;
+
+  lastFocusedBeforeModal = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   modal.hidden = false;
-  const firstInput = modal.querySelector('input:not([type="hidden"]), select, textarea, button');
-  if (firstInput) {
-    window.setTimeout(() => firstInput.focus(), 40);
-  }
+
+  window.requestAnimationFrame(() => {
+    const focusTarget = modal.querySelector(
+      'input:not([type="hidden"]):not(:disabled), select:not(:disabled), textarea:not(:disabled), button:not([data-close-modal]):not(:disabled)'
+    );
+    focusTarget?.focus?.();
+  });
 }
 
 export function closeModal(modalId) {
   const modal = document.getElementById(modalId);
   if (!modal) return;
+
   modal.hidden = true;
-  if (modalId === 'confirmModal' && confirmResolver) {
+
+  if (modalId === 'confirmModal' && typeof confirmResolver === 'function') {
     const resolve = confirmResolver;
     confirmResolver = null;
     resolve(false);
   }
-  if (lastFocusedElement && typeof lastFocusedElement.focus === 'function') {
-    lastFocusedElement.focus();
-    lastFocusedElement = null;
+
+  if (lastFocusedBeforeModal && document.body.contains(lastFocusedBeforeModal)) {
+    lastFocusedBeforeModal.focus?.();
+    lastFocusedBeforeModal = null;
   }
 }
 
 export function initModalHandlers() {
-  initLifecycleGuards();
-
   document.addEventListener('click', (event) => {
-    const closeTrigger = event.target.closest('[data-close-modal]');
+    const closeTrigger = event.target.closest?.('[data-close-modal]');
     if (closeTrigger) {
-      closeModal(closeTrigger.getAttribute('data-close-modal'));
+      const id = closeTrigger.getAttribute('data-close-modal');
+      if (id) closeModal(id);
       return;
     }
 
-    if (event.target.classList.contains('modal-overlay') && event.target.id) {
+    // Tutup modal saat klik pada area gelap di luar kartu modal
+    if (event.target.classList?.contains('modal-overlay') && event.target.id) {
       closeModal(event.target.id);
     }
   });
@@ -345,26 +300,29 @@ export function initModalHandlers() {
   document.addEventListener('keydown', (event) => {
     if (event.key !== 'Escape') return;
     const openModals = Array.from(document.querySelectorAll('.modal-overlay:not([hidden])'));
-    if (openModals.length > 0) {
-      closeModal(openModals[openModals.length - 1].id);
-    }
+    if (!openModals.length) return;
+
+    event.preventDefault();
+    const topModal = openModals[openModals.length - 1];
+    if (topModal?.id) closeModal(topModal.id);
   });
 
   document.getElementById('btnConfirmCancel')?.addEventListener('click', () => {
-    if (confirmResolver) {
+    const modal = document.getElementById('confirmModal');
+    if (modal) modal.hidden = true;
+    if (typeof confirmResolver === 'function') {
       const resolve = confirmResolver;
       confirmResolver = null;
-      closeModal('confirmModal');
       resolve(false);
     }
   });
 
   document.getElementById('btnConfirmOk')?.addEventListener('click', () => {
-    if (confirmResolver) {
+    const modal = document.getElementById('confirmModal');
+    if (modal) modal.hidden = true;
+    if (typeof confirmResolver === 'function') {
       const resolve = confirmResolver;
       confirmResolver = null;
-      const modal = document.getElementById('confirmModal');
-      if (modal) modal.hidden = true;
       resolve(true);
     }
   });
@@ -377,6 +335,17 @@ export function confirmAction({
   cancelLabel = 'Batal',
   danger = false
 } = {}) {
+  const modal = document.getElementById('confirmModal');
+  if (!modal) {
+    return Promise.resolve(window.confirm(message));
+  }
+
+  if (typeof confirmResolver === 'function') {
+    const prevResolve = confirmResolver;
+    confirmResolver = null;
+    prevResolve(false);
+  }
+
   const titleEl = document.getElementById('confirmTitle');
   const msgEl = document.getElementById('confirmMessage');
   const okBtn = document.getElementById('btnConfirmOk');
@@ -384,41 +353,49 @@ export function confirmAction({
 
   if (titleEl) titleEl.textContent = title;
   if (msgEl) msgEl.textContent = message;
-  if (cancelBtn) cancelBtn.textContent = cancelLabel;
   if (okBtn) {
     okBtn.textContent = confirmLabel;
     okBtn.classList.toggle('btn-danger', Boolean(danger));
     okBtn.classList.toggle('btn-primary', !danger);
   }
+  if (cancelBtn) cancelBtn.textContent = cancelLabel;
 
   openModal('confirmModal');
+
   return new Promise((resolve) => {
     confirmResolver = resolve;
   });
 }
 
 /* ==========================================================================
-   TOAST NOTIFICATIONS
+   5. TOAST NOTIFICATIONS
    ========================================================================== */
-export function showToast(message, type = 'info') {
+export function showToast(message, type = 'info', durationMs = 3600) {
   const container = document.getElementById('toastContainer');
   if (!container || !message) return;
 
+  // Batasi maksimal 3 toast sekaligus agar layar tetap lega
+  while (container.children.length >= 3) {
+    container.firstElementChild?.remove();
+  }
+
   const toast = document.createElement('div');
-  toast.className = `toast ${type === 'success' ? 'is-success' : type === 'error' ? 'is-error' : ''}`;
+  toast.className = `toast ${type === 'success' ? 'toast-success' : type === 'error' ? 'toast-error' : ''}`.trim();
+  toast.setAttribute('role', 'status');
   toast.textContent = String(message);
   container.appendChild(toast);
 
+  const safeDuration = type === 'error' ? Math.max(durationMs, 4800) : durationMs;
   window.setTimeout(() => {
-    toast.style.opacity = '0';
-    toast.style.transform = 'translateY(-6px)';
     toast.style.transition = 'opacity 220ms ease, transform 220ms ease';
+    toast.style.opacity = '0';
+    toast.style.transform = 'translate3d(0, -6px, 0)';
     window.setTimeout(() => toast.remove(), 240);
-  }, 3400);
+  }, safeDuration);
 }
 
 /* ==========================================================================
-   REUSABLE EMPTY / ERROR / PROGRESSIVE LOADING TEMPLATES
+   6. STATE CARDS, PROGRESSIVE LOADING & TIME FORMATTER
    ========================================================================== */
 export function renderStateCard({
   icon = 'info',
@@ -427,32 +404,34 @@ export function renderStateCard({
   actionsHtml = '',
   isError = false,
   compact = false
-}) {
+} = {}) {
   return `
     <div class="state-card ${isError ? 'is-error' : ''} ${compact ? 'state-card-compact' : ''}">
-      <span class="state-icon-wrap" aria-hidden="true">
-        <span class="material-symbols-rounded">${escapeHtml(icon)}</span>
-      </span>
-      ${title ? `<h3 class="state-title">${escapeHtml(title)}</h3>` : ''}
-      ${desc ? `<p class="state-desc">${escapeHtml(desc)}</p>` : ''}
+      ${icon ? `
+        <span class="state-icon-wrap" aria-hidden="true">
+          <span class="material-symbols-rounded">${escapeUiHtml(icon)}</span>
+        </span>
+      ` : ''}
+      ${title ? `<h3 class="state-title">${escapeUiHtml(title)}</h3>` : ''}
+      ${desc ? `<p class="state-desc">${escapeUiHtml(desc)}</p>` : ''}
       ${actionsHtml ? `<div class="state-actions">${actionsHtml}</div>` : ''}
     </div>
   `;
 }
 
 export function renderProgressiveLoading({
-  title = 'Memproses dengan AI',
-  desc = 'Mohon tunggu sebentar...',
+  title = 'Memproses...',
+  desc = '',
   steps = [],
   activeIndex = 0
-}) {
-  const stepsHtml = steps.length
+} = {}) {
+  const stepsHtml = Array.isArray(steps) && steps.length
     ? `
-      <div class="progress-steps">
+      <div class="progress-steps" aria-label="Tahapan proses">
         ${steps
           .map((label, idx) => {
             const cls = idx < activeIndex ? 'is-done' : idx === activeIndex ? 'is-active' : '';
-            return `<span class="progress-step ${cls}">${idx + 1}. ${escapeHtml(label)}</span>`;
+            return `<span class="progress-step ${cls}">${escapeUiHtml(label)}</span>`;
           })
           .join('')}
       </div>
@@ -461,19 +440,34 @@ export function renderProgressiveLoading({
 
   return `
     <div class="state-card">
-      <div class="loading-spinner" role="status" aria-label="Memuat"></div>
-      <h3 class="state-title">${escapeHtml(title)}</h3>
-      <p class="state-desc">${escapeHtml(desc)}</p>
+      <div class="loading-spinner" role="status" aria-label="${escapeUiHtml(title)}"></div>
+      <h3 class="state-title">${escapeUiHtml(title)}</h3>
+      ${desc ? `<p class="state-desc">${escapeUiHtml(desc)}</p>` : ''}
       ${stepsHtml}
     </div>
   `;
 }
 
 export function formatRelativeTime(timestamp) {
-  if (!timestamp) return '';
-  const diffSec = Math.max(0, Math.floor((Date.now() - timestamp) / 1000));
-  if (diffSec < 60) return 'Baru saja';
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)} mnt lalu`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)} jam lalu`;
-  return new Date(timestamp).toLocaleDateString('id-ID', { day: 'numeric', month: 'short' });
+  const ts = Number(timestamp || 0);
+  if (!ts) return '';
+
+  const diffSec = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (diffSec < 45) return 'Baru saja';
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `${diffMin} mnt lalu`;
+  const diffHour = Math.floor(diffMin / 60);
+  if (diffHour < 24) return `${diffHour} jam lalu`;
+  const diffDay = Math.floor(diffHour / 24);
+  if (diffDay < 7) return `${diffDay} hari lalu`;
+
+  try {
+    return new Date(ts).toLocaleDateString('id-ID', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric'
+    });
+  } catch {
+    return '';
+  }
 }
